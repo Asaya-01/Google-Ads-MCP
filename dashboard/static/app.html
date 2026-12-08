@@ -647,13 +647,18 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
       return kpiCard(id, { value: it.value, prev: v ?? null, change: d, small: id !== "cvr" && id !== "perf_cvr" && v != null && (items.get("orders")[typ ? "typical" : "yesterday"] || 0) < METRIC_RULES.min_orders });
     };
     const kpiV2 = (pair) => (TV2() && pair[0] === "gmv" && liveSales() === "placed" ? liveSalesCard(p, past, typ, t) : kpi(pair));
-    const cards = LIVE_KPI.map(kpiV2).join("") + (TV2() ? livePerfAtcCard(p, past, t) : "");
-    const salesSeg = TV2() ? `<div class="live-v2-bar"><span class="rg-dim">Sales headline</span><div class="seg" id="live-sales" role="group" aria-label="Sales headline">${[["total", "Total sales", "Shopify's Total sales: returns processed today come off it"], ["placed", "Order value placed", "Order totals of orders placed today, before returns processed today"]].map(([k, l, tt]) => `<button type="button" data-s="${k}" title="${esc(tt)}" aria-pressed="${liveSales() === k}">${l}</button>`).join("")}</div>${liveDiagnose(p, t)}</div>` : "";
-    const strip = `<section class="card">${salesSeg}<div class="kpis ${TV2() ? "eight" : "seven"}">${cards}</div><div class="banner" id="live-stale" hidden>This view is more than 30 minutes old, so the live refresh may be failing. The numbers are the last good ones.</div></section>`;
+    // App vs Web (today_channel.js): null for All, which leaves the tab as it was
+    const CHV = liveChannelView(p, H, t, { past, typ, label: past ? liveDay(LIVE.date, true) : typ ? sh && sh.typical_label : "yesterday", dLabel });
+    if (CHV && !H) liveLoadHistory(p);
+    if (CHV && CHV.isApp && LIVE.metric === "sessions") LIVE.metric = "gmv";
+    const cards = CHV ? CHV.cards : LIVE_KPI.map(kpiV2).join("") + (TV2() ? livePerfAtcCard(p, past, t) : "");
+    const chBar = sh ? `<div class="live-v2-bar"><span class="rg-dim">Orders from</span>${liveChSeg()}</div>` : "";
+    const salesSeg = TV2() && !CHV ? `<div class="live-v2-bar"><span class="rg-dim">Sales headline</span><div class="seg" id="live-sales" role="group" aria-label="Sales headline">${[["total", "Total sales", "Shopify's Total sales: returns processed today come off it"], ["placed", "Order value placed", "Order totals of orders placed today, before returns processed today"]].map(([k, l, tt]) => `<button type="button" data-s="${k}" title="${esc(tt)}" aria-pressed="${liveSales() === k}">${l}</button>`).join("")}</div>${liveDiagnose(p, t)}</div>` : "";
+    const strip = `<section class="card">${chBar}${salesSeg}<div class="kpis ${TV2() && !CHV ? "eight" : "seven"}">${cards}</div>${CHV ? CHV.note : ""}<div class="banner" id="live-stale" hidden>This view is more than 30 minutes old, so the live refresh may be failing. The numbers are the last good ones.</div></section>`;
     // the comparison's running totals: a picked date from the history, else the server's typical day or yesterday
-    const cmpCurves = !sh ? null : past ? (H && H.days[LIVE.date] ? Object.fromEntries(["gmv", "orders", "sessions"].map((k) => { let r = 0; return [k, H.days[LIVE.date][LIVE_IX[k]].map((v) => (r += v))]; })) : null)
+    let cmpCurves = !sh ? null : past ? (H && H.days[LIVE.date] ? Object.fromEntries(["gmv", "orders", "sessions"].map((k) => { let r = 0; return [k, H.days[LIVE.date][LIVE_IX[k]].map((v) => (r += v))]; })) : null)
       : Object.fromEntries(["gmv", "orders", "sessions"].map((k) => [k, sh.curves.series[k][typ ? "typical" : "yesterday"]]));
-    const todayCurves = sh ? Object.fromEntries(["gmv", "orders", "sessions"].map((k) => [k, sh.curves.series[k].today])) : null;
+    let todayCurves = sh ? Object.fromEntries(["gmv", "orders", "sessions"].map((k) => [k, sh.curves.series[k].today])) : null;
     if (TV2() && liveSales() === "placed" && todayCurves && cmpCurves && p.v2 && p.v2.curves && p.v2.curves.placed) {
       // the running chart follows the sales headline: Order value placed, against the same comparison
       const pc = p.v2.curves.placed, H2 = state.pages.live_history_v2;
@@ -661,9 +666,11 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
       if (past) { const a = H2 && H2.placed && H2.placed[LIVE.date]; let r = 0; cmpCurves.gmv = a ? a.map((v) => (r += v)) : null; }
       else cmpCurves.gmv = pc[typ ? "typical" : "yesterday"];
     }
-    const chart = sh ? rgSec("Through the day", LIVE.view === "hour" ? "each hour, today against the comparison" : "running total, today against the comparison", `${legend([["--accent", "Today"], ["--muted", baseLabel + " (dashed)"]])}<div class="chart-box"><canvas id="c-live" aria-label="Today through the day"></canvas></div>`,
-      { ctl: `<div class="seg" id="live-view">${[["run", "Running total"], ["hour", "By hour"]].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${LIVE.view === k}">${l}</button>`).join("")}</div><div class="seg" id="live-metric">${[["gmv", "Total sales"], ["orders", "Orders"], ["sessions", "Sessions"]].map(([k, l]) => `<button type="button" data-m="${k}" aria-pressed="${LIVE.metric === k}">${l}</button>`).join("")}</div>` }) : "";
-    const hours = sh && cmpCurves ? rgFold("Hour by hour", TV2() && liveHview() === "today" ? "today only, in the team's sheet's columns" : `today against ${esc(baseLabel)}, as Shopify shows a day`, TV2() ? liveHoursBlock(p, t, past, typ, past ? dLabel : typ ? "Typical" : "Yesterday") : liveHours(todayCurves, cmpCurves, t, past ? dLabel : typ ? "typical" : "yesterday"), { open: past || TV2(), comp: "live-hours" }) : "";
+    if (CHV) { todayCurves = CHV.today; cmpCurves = CHV.cmp; }
+    const chart = CHV && !CHV.today ? rgSec("Through the day", "", '<p class="na">The app split fills in on the next live run.</p>') : sh ? rgSec("Through the day", LIVE.view === "hour" ? "each hour, today against the comparison" : "running total, today against the comparison", `${legend([["--accent", "Today"], ["--muted", baseLabel + " (dashed)"]])}<div class="chart-box"><canvas id="c-live" aria-label="Today through the day"></canvas></div>`,
+      { ctl: `<div class="seg" id="live-view">${[["run", "Running total"], ["hour", "By hour"]].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${LIVE.view === k}">${l}</button>`).join("")}</div><div class="seg" id="live-metric">${[["gmv", "Total sales"], ["orders", "Orders"], ["sessions", "Sessions"]].filter(([k]) => !(CHV && CHV.isApp && k === "sessions")).map(([k, l]) => `<button type="button" data-m="${k}" aria-pressed="${LIVE.metric === k}">${l}</button>`).join("")}</div>` }) : "";
+    const hours = CHV ? (CHV.today && cmpCurves ? rgFold("Hour by hour", `${esc(CHV.label)} orders: today against ${esc(baseLabel)}`, liveHours(todayCurves, cmpCurves, t, past ? dLabel : typ ? "typical" : "yesterday"), { open: true, comp: "live-hours" }) : "")
+      : sh && cmpCurves ? rgFold("Hour by hour", TV2() && liveHview() === "today" ? "today only, in the team's sheet's columns" : `today against ${esc(baseLabel)}, as Shopify shows a day`, TV2() ? liveHoursBlock(p, t, past, typ, past ? dLabel : typ ? "Typical" : "Yesterday") : liveHours(todayCurves, cmpCurves, t, past ? dLabel : typ ? "typical" : "yesterday"), { open: past || TV2(), comp: "live-hours" }) : "";
     // spend pacing: sales campaigns against yesterday's full day; the campaign view acts here
     const pace = ["meta_spend", "google_spend", "reddit_spend", "crm_aff_spend"].map((k) => items.get(k)).filter(Boolean).map((it) => kpiCard("channel_spend", {
       label: it.label === "Meta spends" ? "Meta" : it.label, value: it.value, na: it.na, est: it.estimate ? it.note || "estimated" : "",
@@ -711,12 +718,13 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
     rgScopeBind("live-scope");
     document.getElementById("live-base")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-b]"); if (b) { LIVE.base = b.dataset.b; LIVE.pop = false; destroyCharts(); R.live(p); } });
     document.getElementById("live-view")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-v]"); if (b) { LIVE.view = b.dataset.v; destroyCharts(); R.live(p); } });
+    document.getElementById("live-ch")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-ch]"); if (b && b.dataset.ch !== liveCh()) { liveSetCh(b.dataset.ch); destroyCharts(); R.live(p); } });
     document.getElementById("live-metric")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-m]"); if (b) { LIVE.metric = b.dataset.m; destroyCharts(); R.live(p); } });
     const canvas = document.getElementById("c-live");
-    if (canvas && sh) {
+    if (canvas && sh && todayCurves) {
       const unit = LIVE.metric === "gmv" ? "inr" : "int", hourly = LIVE.view === "hour";
       const per = (c) => (c ? c.map((v, h) => (v == null ? null : h ? v - (c[h - 1] ?? 0) : v)) : []);
-      const tod = todayCurves[LIVE.metric], cmp = cmpCurves ? cmpCurves[LIVE.metric] : null;
+      const tod = (todayCurves && todayCurves[LIVE.metric]) || [], cmp = cmpCurves ? cmpCurves[LIVE.metric] : null;
       const labels = sh.curves.hours.map((h) => (h % 12 || 12) + (h < 12 ? "a" : "p"));
       baseChart(canvas, { type: "line", data: { labels, datasets: [
         { label: baseLabel, data: (hourly ? per(cmp) : cmp) || [], borderColor: css("--muted"), borderDash: [5, 4], borderWidth: 2, pointRadius: 0, tension: 0.25 },
@@ -726,6 +734,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
   };
 
   /*__TODAY_V2__*/
+  /*__TODAY_CHANNEL__*/
 
   // ------------------------------------------------------------ routing
   async function show() {

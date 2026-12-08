@@ -955,6 +955,8 @@
 
   "refresh": {
     "first_run": "07:00",
+    "sheet_resync": ["11:00", "18:00"],
+    "_sheet_resync": "IST times at which a finished day is rebuilt once more, so whatever the team has typed into the sheets since (the media plan's Actual columns, Reddit / CRM / affiliate spends) reaches every tab. The half-hourly job picks the first run at or after each time.",
     "bq_ready_by": "06:30",
     "alert_from": "10:00",
     "retry_minutes": 30,
@@ -981,7 +983,7 @@
     "tagged_excludes": ["", "direct", "(direct)", "null", "none"]
   },
   "app_channel": {
-    "_about": "App vs Web. Orders the mobile app places carry the order tag mobile_app_ios or mobile_app_android (and the attributes source=app, platform, tag). App = those orders; Web = every other valid order. Shopify records no app sessions (the app's browsing is not an online-store session), so app CVR, funnel and sessions are not available; spend is not split between app and web, so ROAS and spend show only in the All view.",
+    "_about": "App vs Web. Orders the mobile app places carry the order tag mobile_app_ios or mobile_app_android (and the attributes source=app, platform, tag). App = those orders; Web = every other valid order. Shopify records no app sessions (the app's browsing is not an online-store session), so app CVR, funnel and sessions are not available; spend is not split between app and web, so ROAS and spend show only in the All view. The Today tab reads the same tags hour by hour (live.channel_hours).",
     "tags": {"ios": "mobile_app_ios", "android": "mobile_app_android"}
   },
   "live": {
@@ -1284,7 +1286,7 @@
     }
   },
   "media_plan": {
-    "_about": "Target vs achieved: the daily Target Spend and Target GMV of each channel block in the monthly media-plan workbooks ('Target vs Achieved' tab; the same workbooks as SPEND_SHEET_REDDIT). Targets feed the Target vs achieved sections: achieved there is the dashboard's own numbers, so it matches every tab. The Actual Spend / Actual GMV columns the team types in are also read (plan_days.actuals): the Today tab uses them as the verified full-day spend, Total sales and ROAS of past days, once a day is filled (Total sales, total spend, Meta and Google spend all above zero). The store row compares Total sales with Performance spend; channel rows compare their performance spend with their platform-attributed revenue (Meta, Google), or the revenue their sheet records (CRM, affiliates). Reddit has no revenue.",
+    "_about": "Target vs achieved: the daily Target Spend and Target GMV of each channel block in the monthly media-plan workbooks ('Target vs Achieved' tab; the same workbooks as SPEND_SHEET_REDDIT). Targets feed the Target vs achieved sections: achieved there is the dashboard's own numbers, so it matches every tab. The Actual Spend / Actual GMV columns the team types in are also read (plan_days.actuals): the Today tab uses them as the verified full-day spend, Total sales and ROAS of past days, once a day is filled (Total sales, total spend, Meta and Google spend all above zero). The workbooks are read on every refresh, and a finished day is rebuilt at refresh.sheet_resync (11:00 and 18:00 IST) so actuals typed in later reach the dashboard the same day. The store row compares Total sales with Performance spend; channel rows compare their performance spend with their platform-attributed revenue (Meta, Google), or the revenue their sheet records (CRM, affiliates). Reddit has no revenue.",
     "sheet_env": "SPEND_SHEET_REDDIT",
     "tab": "Target vs Achieved",
     "date_format": ["%d-%b-%Y", "%d-%b-%y"],

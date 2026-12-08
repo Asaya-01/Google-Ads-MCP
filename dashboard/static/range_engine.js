@@ -321,8 +321,8 @@
   const CH_BASES = ["sh_orders", "sh_sales", "orders", "gmv", "new_orders", "repeat_orders", "new_gmv", "repeat_gmv"];
   const CH_SPEND = /spend|_value$|revenue|reach|impressions|clicks|^roas|mer$/;
   const CHANNEL_WHY = {
-    app: "Shopify records no app sessions, funnel or app-only spend: this needs the app's own analytics",
-    web: "spend is not split between app and web: ROAS and spend show in the All view",
+    app: "Not tracked for the app — Shopify records no app sessions, funnel or app-only spend: this needs the app's own analytics",
+    web: "Not split by app vs web — spend is not split between app and web: ROAS and spend show in the All view",
   };
   function applyChannel(D, channel) {
     if (!channel || channel === "all") return D;

@@ -1234,6 +1234,8 @@ def build(inp: dict, cfg: dict, now: dt.datetime) -> dict:
     page_v2 = build_v2(inp, cfg, now, shopify, gk, est) if inp.get("v2") else None
     return {
         **({"v2": page_v2} if page_v2 else {}),
+        # App vs Web: {"tags", "today": {platform: [orders, Total sales] by hour}}
+        **({"channels": inp["channels"]} if inp.get("channels") else {}),
         "title": "Today (live)",
         "today": today,
         "weekday": weekday,
@@ -1572,10 +1574,69 @@ def baseline(
     return keep
 
 
+def _chan_day(sd: dict | None) -> list | None:
+    """One platform's day as [orders by hour, Total sales by hour], or None
+    when it had no orders and no sales (kept small: most past days)."""
+    if not sd or not (any(sd.get("orders") or []) or any(sd.get("gmv") or [])):
+        return None
+    return [sd["orders"], [round(x, 2) for x in sd["gmv"]]]
+
+
+def channel_hours(cfg: dict, store, shop, now: dt.datetime, notes: dict) -> dict | None:
+    """App vs Web on the Today tab: the app's Orders and Total sales by IST
+    hour for each app platform (the order tags in app_channel.tags, the same
+    as the other tabs' App switch), today and on the past days the history
+    keeps. Web is the store total less the app, worked out in the page.
+    Past days are read once each, `chunk_days` at a time, newest first (one
+    Shopify query per platform); yesterday is read again on the first run of
+    the day. Returns {"tags", "today": {platform: [orders, sales] | None},
+    "days": {date: {platform: [orders, sales] | None}}, "pending_days"}."""
+    tags = (cfg.get("app_channel") or {}).get("tags") or {}
+    if not tags:
+        return None
+    hc = cfg["live"]["history"]
+    today = now.date()
+    yesterday = today - dt.timedelta(days=1)
+    first = today - dt.timedelta(days=hc["days"])
+    names = [n for n in cfg["orders"]["exclude_name_regex"].split("|") if n]
+    day = today.isoformat()
+    out_today: dict = {}
+    for plat, tag in tags.items():
+        out_today[plat] = _chan_day(shop.sales_hourly(day, day, names, tag=tag).get(day))
+    cache = store.get_json("cache/live/channels.json") or {}
+    if cache.get("logic") != SALES_LOGIC or sorted(cache.get("tags") or {}) != sorted(tags):
+        cache = {}
+    days: dict = cache.get("days") or {}
+    if cache.get("built") != day:
+        days.pop(yesterday.isoformat(), None)
+    wanted = [(first + dt.timedelta(days=i)).isoformat() for i in range((yesterday - first).days + 1)]
+    missing = sorted((d for d in wanted if d not in days), reverse=True)
+    for _ in range(hc["chunks_per_run"]):
+        if not missing:
+            break
+        end = dt.date.fromisoformat(missing[0])
+        start = max(first, end - dt.timedelta(days=hc["chunk_days"] - 1))
+        # no further back than the oldest missing day in the window (most
+        # mornings only yesterday is new)
+        start = dt.date.fromisoformat(min(x for x in missing if x >= start.isoformat()))
+        a, b = start.isoformat(), end.isoformat()
+        try:
+            got = {plat: shop.sales_hourly(a, b, names, tag=tag) for plat, tag in tags.items()}
+        except Exception as exc:
+            notes["channels"] = f"App orders for past days could not all be read yet ({a} to {b}): {exc}"
+            break
+        for d in [x for x in missing if a <= x <= b]:
+            days[d] = {plat: _chan_day(got[plat].get(d)) for plat in tags}
+        missing = [x for x in missing if not a <= x <= b]
+    days = {d: v for d, v in days.items() if d >= first.isoformat()}
+    store.put_json("cache/live/channels.json", {"logic": SALES_LOGIC, "built": day, "tags": tags, "days": days})
+    return {"tags": tags, "today": out_today, "days": days, "pending_days": len(missing)}
+
+
 def history(
     cfg: dict, store, shop, now: dt.datetime, base: dict, phases: dict,
     perf_snaps: dict, notes: dict, plan_actuals: dict | None = None,
-    spend_snaps: dict | None = None,
+    spend_snaps: dict | None = None, channels: dict | None = None,
 ) -> int:
     """Hourly Orders, Total sales (Shopify's Sales report, as on D-1),
     sessions and add-to-carts for every past day in the last `days` days, so
@@ -1640,6 +1701,10 @@ def history(
             actual[d] = [round(a["spend"], 2), round(a["gmv"], 2)]
     spend = {d: v for d, v in (spend_snaps or {}).items() if d in days}
     extra = {"actual": actual, "spend": spend}
+    if channels:
+        # {date: {platform: [orders by hour, Total sales by hour] | None}}:
+        # the app's share of each day (channel_hours), for the App / Web switch
+        extra["channels"] = {d: v for d, v in channels.get("days", {}).items() if d in days}
     if extra != cache.get("extra"):
         changed = True
     if changed or cache.get("built") != today.isoformat():
@@ -1663,6 +1728,7 @@ def history(
                 "actual": actual,
                 # {date: [[hour, Performance spend so far], ...]} as the live tab showed it
                 "spend": spend,
+                **({"channels": extra["channels"]} if "channels" in extra else {}),
                 "pending_days": len(missing),
                 "notes": [
                     "Orders and Total sales: Shopify's Sales report by hour, as on D-1 (influencer and sample orders left out).",
@@ -1789,9 +1855,16 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
         except Exception as exc:
             unavailable["perf_sessions"] = f"Shopify sessions by UTM: {exc}"
         inp["perf_snapshots"] = snaps
+        chans = None
+        try:  # App vs Web: the app's orders by hour; never stops the live page
+            chans = channel_hours(cfg, store, shop, now, notes)
+            if chans:
+                inp["channels"] = {"tags": chans["tags"], "today": chans["today"]}
+        except Exception as exc:
+            notes["channels"] = f"App orders by hour not updated: {type(exc).__name__}: {exc}"
         try:  # past days for "compare with a past day"; never stops the live page
             history(cfg, store, shop, now, inp["base"], inp["phases"], snaps, notes,
-                    inp.get("plan_actuals"), store.get_json("cache/live/spend_snaps.json") or {})
+                    inp.get("plan_actuals"), store.get_json("cache/live/spend_snaps.json") or {}, chans)
         except Exception as exc:
             notes["history"] = f"Past days for comparison not updated: {exc}"
     except Exception as exc:

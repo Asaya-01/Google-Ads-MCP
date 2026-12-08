@@ -674,11 +674,26 @@ def _days(start: dt.date, end: dt.date) -> list[str]:
     ]
 
 
-def done_for_the_day(status: dict, build: str, force: bool = False) -> bool:
+def sheet_resync_due(status: dict, now: dt.datetime, times: list[str]) -> list[str]:
+    """Today's sheet re-read times (config refresh.sheet_resync, IST) that
+    have passed and have not been run yet, as "YYYY-MM-DD HH:MM" keys. The
+    team types the day's actuals into the media plan (and the spends into
+    their sheets) after the morning build, so a finished day is rebuilt once
+    at each of these times to pick them up."""
+    done = set(status.get("sheet_resyncs") or [])
+    return [
+        f"{now.date().isoformat()} {t}"
+        for t in times
+        if now.time() >= _hhmm(t) and f"{now.date().isoformat()} {t}" not in done
+    ]
+
+
+def done_for_the_day(status: dict, build: str, force: bool = False, resync: list | None = None) -> bool:
     """A complete day is rebuilt only when something can change it: a new
-    deploy (settings such as the spend-sheet ids may have changed) or a spend
-    sheet that could not be read last time (it may be readable now)."""
-    if force or not status.get("complete"):
+    deploy (settings such as the spend-sheet ids may have changed), a spend
+    sheet that could not be read last time (it may be readable now), or a
+    sheet re-read time that has come round (sheet_resync_due)."""
+    if force or resync or not status.get("complete"):
         return False
     if any(k.startswith("sheet_") for k in (status.get("unavailable") or {})):
         return False
@@ -698,9 +713,12 @@ def run(
     status_path = f"status/{d1}.json"
     status = store.get_json(status_path) or {"d1": d1, "attempts": 0}
     build = os.environ.get("BUILD_SHA") or ""
-    if done_for_the_day(status, build, force):
+    resync = sheet_resync_due(status, now, cfg["refresh"].get("sheet_resync") or [])
+    if done_for_the_day(status, build, force, resync):
         alerts.log("D-1 already complete; nothing to do", d1=d1)
         return 0
+    if resync:
+        alerts.log("Re-reading the sheets", d1=d1, times=resync)
 
     data, missing = collect(cfg, store, d1, meta_backfill_days)
     if dump_inputs:
@@ -742,6 +760,8 @@ def run(
         checks=data["checks"],
         unclassified_google_ids=unclassified,
     )
+    # every run reads the sheets, so the re-read times passed so far are done
+    status["sheet_resyncs"] = sorted(set(status.get("sheet_resyncs") or []) | set(resync))[-10:]
     arrived = status.setdefault("arrived", {})
     for key in health.KEYS:
         if key not in missing and key not in arrived:

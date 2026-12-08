@@ -129,8 +129,36 @@ SHELL_HEAD = (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">'
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
     "<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}"
-    "body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style></head><body>"
+    "body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>"
+    '<link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">'
+    '<link rel="apple-touch-icon" href="/icons/icon-180.png">'
+    '<meta name="theme-color" content="#683926"></head><body>'
 )
+
+# The browser-tab icon (Asaya's "a" on the brand brown, made from the
+# brand logo). Public on purpose: browsers fetch it before sign-in.
+ICONS = {
+    "icon-32.png": "image/png",
+    "icon-180.png": "image/png",
+    "icon-512.png": "image/png",
+    "favicon.ico": "image/x-icon",
+}
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return icon("favicon.ico")
+
+
+@app.get("/icons/{name}")
+def icon(name: str):
+    if name not in ICONS:
+        raise HTTPException(404, "Not found")
+    return Response(
+        (settings.STATIC_DIR / "icons" / name).read_bytes(),
+        media_type=ICONS[name],
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
 
 
 @app.get("/")

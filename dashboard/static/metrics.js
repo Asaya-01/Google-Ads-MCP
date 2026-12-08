@@ -323,7 +323,9 @@ function kpiCard(id, o = {}) {
   let body;
   if (o.loading) body = '<div class="kpi-v na-v">…</div><div class="kpi-d"><span class="kpi-vs">asking Meta</span></div>';
   else if (o.value === null || o.value === undefined) {
-    body = `<div class="kpi-v na-v" title="${mEsc(o.na || "not available")}">—</div><div class="kpi-d"><span class="na" title="${mEsc(o.na || "")}">Data unavailable${o.na ? ": " + mEsc(o.na) : ""}</span></div>`;
+    // a reason written "Short label — the full explanation" shows the label on the card and the rest on hover
+    const parts = String(o.na || "").split(" — "), naText = parts.length > 1 ? mEsc(parts[0]) : `Data unavailable${o.na ? ": " + mEsc(o.na) : ""}`;
+    body = `<div class="kpi-v na-v" title="${mEsc(o.na || "not available")}">—</div><div class="kpi-d"><span class="na" title="${mEsc(parts.length > 1 ? parts.slice(1).join(" — ") : o.na || "")}">${naText}</span></div>`;
   } else if (!o.loading) {
     const vs = o.prev === undefined ? "" : o.prev === null ? '<span class="kpi-vs">no comparison</span>'
       : `${mDeltaHtml(id, o.change, { small: o.small })}<span class="kpi-vs">vs ${mEsc(mVal(id, o.prev, true) ?? "n/a")}${o.vsLabel ? " " + mEsc(o.vsLabel) : ""}</span>`;
