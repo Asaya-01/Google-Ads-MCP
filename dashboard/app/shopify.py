@@ -117,12 +117,14 @@ class Shopify:
         return out
 
     def sales_hourly(
-        self, since: str, until: str, exclude_names: list[str]
+        self, since: str, until: str, exclude_names: list[str], tag: str | None = None
     ) -> dict[str, dict]:
         """Shopify's Sales report (Orders and Total sales, as on D-1) for each
-        IST hour of the days since..until: {date: {"orders": [24], "gmv": [24]}}."""
+        IST hour of the days since..until: {date: {"orders": [24], "gmv": [24]}}.
+        With a tag (the app's mobile_app_ios), that channel's orders only."""
         cond = " AND ".join(
-            f"order_name NOT CONTAINS '{n}'" for n in exclude_names
+            [f"order_name NOT CONTAINS '{n}'" for n in exclude_names]
+            + ([f"order_tags CONTAINS '{tag}'"] if tag else [])
         )
         rows = self.shopifyql(
             "FROM sales SHOW orders, total_sales TIMESERIES hour "

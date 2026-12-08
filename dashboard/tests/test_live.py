@@ -651,3 +651,61 @@ def test_spend_so_far_is_saved_on_each_run():
     live.save_spend_snapshot(st, settings.config(), dt.datetime(2026, 11, 25, 10, 15, tzinfo=live.IST), page)
     live.save_spend_snapshot(st, settings.config(), dt.datetime(2026, 11, 25, 10, 30, tzinfo=live.IST), page)
     assert st.d["cache/live/spend_snaps.json"]["2026-11-25"] == [[10.25, 12345.68], [10.5, 12345.68]]
+
+
+class _ChanShop:
+    """Shopify's Sales report by tag: iOS sells one ₹1,000 order at 10:00
+    every day, Android nothing; the store total is never asked for."""
+
+    def __init__(self):
+        self.calls = []
+
+    def sales_hourly(self, a, b, names, tag=None):
+        self.calls.append((tag, a, b))
+        d, out = dt.date.fromisoformat(a), {}
+        while d <= dt.date.fromisoformat(b):
+            o, g = [0] * 24, [0.0] * 24
+            if tag == "mobile_app_ios":
+                o[10], g[10] = 1, 1000.0
+            out[d.isoformat()] = {"orders": o, "gmv": g}
+            d += dt.timedelta(days=1)
+        return out
+
+
+def test_app_orders_by_hour_are_read_per_platform_and_kept_for_past_days():
+    cfg = settings.config()
+    cfg = {**cfg, "live": {**cfg["live"], "history": {"days": 40, "chunk_days": 31, "chunks_per_run": 2}}}
+    now = dt.datetime(2026, 12, 8, 12, 0, tzinfo=live.IST)
+    st, shop, notes = MemStore(), _ChanShop(), {}
+    ch = live.channel_hours(cfg, st, shop, now, notes)
+    assert ch["tags"] == {"ios": "mobile_app_ios", "android": "mobile_app_android"}
+    assert ch["today"]["ios"][0][10] == 1 and ch["today"]["ios"][1][10] == 1000.0
+    assert ch["today"]["android"] is None  # no app orders: kept small
+    assert ch["days"]["2026-12-07"]["ios"][1][10] == 1000.0 and len(ch["days"]) == 40
+    assert ch["pending_days"] == 0 and not notes
+    # past days are read once; on the next day's first run only yesterday is new
+    shop.calls.clear()
+    live.channel_hours(cfg, st, shop, now, notes)
+    assert all(a == b == "2026-12-08" for _, a, b in shop.calls)  # today only
+    shop.calls.clear()
+    live.channel_hours(cfg, st, shop, now + dt.timedelta(days=1), notes)
+    past = [(a, b) for _, a, b in shop.calls if a != "2026-12-09"]
+    assert past == [("2026-12-08", "2026-12-08")] * 2  # yesterday, once per platform
+
+
+def test_history_publishes_the_app_split_of_past_days():
+    cfg = settings.config()
+    now = dt.datetime(2026, 11, 25, 10, 0, tzinfo=live.IST)
+    day = day_arrays()
+    days = {"2026-11-13": {k: day[k] for k in ("orders", "gmv", "sessions", "atc")}}
+    st = MemStore({"cache/live/history.json": {"logic": live.SALES_LOGIC, "built": "2026-11-25", "days": days,
+                                              "empty": [(dt.date(2026, 11, 24) - dt.timedelta(days=i)).isoformat() for i in range(1, 420) if i != 11]}})
+    chans = {"days": {"2026-11-13": {"ios": [[1] * 24, [100.0] * 24], "android": None}, "2026-01-01": {"ios": None, "android": None}}}
+    live.history(cfg, st, None, now, {}, {}, {}, {}, None, None, chans)
+    page = st.d["pages/live_history.json"]
+    assert page["channels"] == {"2026-11-13": chans["days"]["2026-11-13"]}  # only the days the history has
+    # without the app split the page is as before
+    st2 = MemStore({k: v for k, v in st.d.items() if k.startswith("cache/live/history")})
+    st2.d["cache/live/history.json"]["extra"] = None
+    live.history(cfg, st2, None, now, {}, {}, {}, {})
+    assert "channels" not in st2.d["pages/live_history.json"]

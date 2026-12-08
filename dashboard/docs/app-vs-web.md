@@ -33,6 +33,18 @@ Two caveats:
 
 The switch sits in the date bar on Overview, Funnel, Marketing and Products. Cards, trends and "Why it moved" all follow it; a number with no split shows the reason instead.
 
+**Checked against Shopify (8 Dec 2026, for 1–7 Dec):** the order tag, the `platform` attribute and `source=app` agree on every order. App orders and Total sales from the tag match Shopify's Sales report for each platform, and Web + App adds back exactly to the store total. A platform's Total sales can sit below its order values when a return was processed in the period: Total sales nets off returns, as it does for the whole store.
+
+## Today tab
+
+The same switch sits at the top of the Today tab ("Orders from"), kept in the URL (`#live?ch=app`).
+
+- **Data:** every live run reads the app's Orders and Total sales by IST hour for each platform from Shopify's Sales report, by tag (`channel_hours` in `app/live.py`). It's one query per platform for today. Past days are read once each, a month at a time, and yesterday is read again on the first run of the day. They're published with the past days (`pages/live_history.json` → `channels`), so every comparison works: the typical day (the same days, median), yesterday at the same time, and a picked date.
+- **Web:** the store's hours less the app's, so App + Web is always the All view.
+- **Cards:** Orders, Total sales and AOV for every channel. CVR shows for Web (web orders ÷ sessions). Spend, ROAS and Perf CVR say why they're blank. The chart and the hour-by-hour table follow the switch; the App views have no Sessions line.
+- **Whole store:** spend, campaigns and checkout stay whole-store, and a note under the cards says so.
+- **All:** with All picked, the tab is exactly as before.
+
 ## Month pacing (Overview)
 
 - **Actuals:** Shopify's Total sales and Performance spend from the first of the month to the last full day.

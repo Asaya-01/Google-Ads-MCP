@@ -204,3 +204,22 @@ def test_a_complete_day_is_rebuilt_after_a_deploy_or_while_a_sheet_is_down():
     assert not done_for_the_day({"complete": False}, "abc123")
     assert not done_for_the_day(ok, "abc123", force=True)
     assert done_for_the_day({"complete": True}, "")  # local runs without a build stamp
+
+
+def test_a_finished_day_is_rebuilt_once_at_each_sheet_resync_time():
+    import datetime as dt
+    from app.refresh import IST, done_for_the_day, sheet_resync_due
+
+    times = ["11:00", "18:00"]
+    ok = {"complete": True, "unavailable": {}, "build_sha": "abc123"}
+    at = lambda h, m: dt.datetime(2026, 12, 8, h, m, tzinfo=IST)
+    assert sheet_resync_due(ok, at(10, 30), times) == []
+    assert done_for_the_day(ok, "abc123", resync=sheet_resync_due(ok, at(10, 30), times))
+    due = sheet_resync_due(ok, at(11, 0), times)
+    assert due == ["2026-12-08 11:00"]
+    assert not done_for_the_day(ok, "abc123", resync=due)  # rebuilt at 11:00
+    after = {**ok, "sheet_resyncs": due}
+    assert sheet_resync_due(after, at(11, 30), times) == []  # once only
+    assert sheet_resync_due(after, at(18, 0), times) == ["2026-12-08 18:00"]
+    # a later run that missed 11:00 does both at once
+    assert sheet_resync_due(ok, at(18, 30), times) == ["2026-12-08 11:00", "2026-12-08 18:00"]
