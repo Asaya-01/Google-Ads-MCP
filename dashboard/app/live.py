@@ -450,10 +450,14 @@ def ads_block(
     reason: str | None,
     aware_ids: set[str] | None = None,
     not_serving: str | None = None,
+    pending: str | None = None,
 ) -> dict:
-    """Today and yesterday by campaign. No rows for today usually means the
-    platform is reporting late (not available); when the platform says it is
-    not running at all (`not_serving`), today is a true zero, with the alert."""
+    """Today and yesterday by campaign. No rows for today: when the platform
+    says it is not running at all (`not_serving`), today is a true zero, with
+    the alert; when it says it is serving but has not reported yet
+    (`pending`), today counts as zero so far, flagged as an estimate, so the
+    spend total and ROAS still add up; with neither (status unknown) today is
+    not available."""
     if rows is None:
         return {"na": reason or "not available"}
     t, table = _ad_totals(
@@ -472,11 +476,14 @@ def ads_block(
     )
     has_today = any(r["date"] == today for r in rows)
     has_yday = any(r["date"] == yesterday for r in rows)
-    alert = None
+    alert = wait = None
     if not has_today and not_serving:
         has_today, alert = True, not_serving
+    elif not has_today and pending:
+        has_today, wait = True, pending
     return {
         **({"alert": alert} if alert else {}),
+        **({"pending": wait} if wait else {}),
         "today": t if has_today else None,
         "yesterday": y if has_yday else None,
         "spend_pct_of_yesterday": (
@@ -724,6 +731,9 @@ def build(inp: dict, cfg: dict, now: dt.datetime) -> dict:
         unavailable.get("google"),
         set(inp.get("google_aware_ids") or []),
         google_not_serving(inp.get("google_serving"), now),
+        # serving, nothing reported yet (just started, or Google is late)
+        "Google's campaigns are serving but it has not reported today's spend yet: counted as ₹0 so far until it does"
+        if (inp.get("google_serving") or {}).get("serving") else None,
     )
     if google_blk.get("alert"):
         notes.insert(0, google_blk["alert"])
@@ -1151,7 +1161,8 @@ def build(inp: dict, cfg: dict, now: dt.datetime) -> dict:
                     item("meta_spend", "Meta spends", "inr", meta_s, meta_blk.get("na"),
                          ref=full_day(meta_s, meta_y), note="sales campaigns, from Meta's API"),
                     item("google_spend", "Google", "inr", goog_s, google_blk.get("na"),
-                         ref=full_day(goog_s, goog_y), note="sales campaigns, from Google's API"),
+                         ref=full_day(goog_s, goog_y), note=google_blk.get("pending") or "sales campaigns, from Google's API",
+                         est=bool(google_blk.get("pending"))),
                     item("reddit_spend", "Reddit", "inr", red.get("value"),
                          "no plan for today in the media-plan sheet and too few filled days to estimate",
                          ref=full_day(red.get("value"), dmv("reddit_spend"), "reddit_spend"), note=red.get("basis"), est=True),

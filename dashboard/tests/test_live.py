@@ -759,5 +759,10 @@ def test_a_stopped_google_still_lets_spend_and_roas_add_up_and_emails_once_a_day
     finally:
         live.alerts.send = orig
     assert len(sent) == 2
-    # with Google serving the page is as before
-    assert live.build({**inputs(), "google_rows": g, "google_serving": {**SUSPENDED, "serving": 2}}, CFG, NOW)["google"] == plain["google"]
+    # serving but nothing reported yet (just restarted): ₹0 so far, flagged, so ROAS still shows
+    started = live.build({**inputs(), "google_rows": g, "google_serving": {**SUSPENDED, "serving": 2}}, CFG, NOW)
+    assert started["google"]["today"]["spend"] == 0 and started["google"]["pending"] and "alert" not in started["google"]
+    it = {i["key"]: i for gr in started["scorecard"]["groups"] for i in gr["items"]}
+    assert it["google_spend"]["value"] == 0 and it["google_spend"]["estimate"] and "not reported" in it["google_spend"]["note"]
+    # status unknown (no serving read): not available, as before
+    assert plain["google"]["na"] == "no spend reported for today yet"
