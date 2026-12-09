@@ -143,6 +143,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
 .commentary { white-space: pre-wrap; line-height: 1.6; max-width: 80ch; }
 .notes { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; display: grid; gap: 4px; max-width: 110ch; }
 .banner { border-radius: 8px; padding: 10px 12px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; }
+.banner.bad { background: var(--bad-bg); color: var(--bad); margin-top: 12px; }
 .signin { max-width: 420px; margin: 12vh auto; text-align: center; display: grid; gap: 14px; justify-items: center; }
 .empty { color: var(--muted); padding: 24px 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
@@ -654,7 +655,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
     const cards = CHV ? CHV.cards : LIVE_KPI.map(kpiV2).join("") + (TV2() ? livePerfAtcCard(p, past, t) : "");
     const chBar = sh ? `<div class="live-v2-bar"><span class="rg-dim">Orders from</span>${liveChSeg()}</div>` : "";
     const salesSeg = TV2() && !CHV ? `<div class="live-v2-bar"><span class="rg-dim">Sales headline</span><div class="seg" id="live-sales" role="group" aria-label="Sales headline">${[["total", "Total sales", "Shopify's Total sales: returns processed today come off it"], ["placed", "Order value placed", "Order totals of orders placed today, before returns processed today"]].map(([k, l, tt]) => `<button type="button" data-s="${k}" title="${esc(tt)}" aria-pressed="${liveSales() === k}">${l}</button>`).join("")}</div>${liveDiagnose(p, t)}</div>` : "";
-    const strip = `<section class="card">${chBar}${salesSeg}<div class="kpis ${TV2() && !CHV ? "eight" : "seven"}">${cards}</div>${CHV ? CHV.note : ""}<div class="banner" id="live-stale" hidden>This view is more than 30 minutes old, so the live refresh may be failing. The numbers are the last good ones.</div></section>`;
+    const strip = `<section class="card">${chBar}${salesSeg}<div class="kpis ${TV2() && !CHV ? "eight" : "seven"}">${cards}</div>${CHV ? CHV.note : ""}${p.google && p.google.alert ? `<div class="banner bad" role="alert"><b>Google Ads is not running.</b> ${esc(p.google.alert.replace(/^Google Ads is not running: (.)/, (_, c) => c.toUpperCase()))} Google counts as ₹0 in spend and ROAS until it serves again.</div>` : ""}<div class="banner" id="live-stale" hidden>This view is more than 30 minutes old, so the live refresh may be failing. The numbers are the last good ones.</div></section>`;
     // the comparison's running totals: a picked date from the history, else the server's typical day or yesterday
     let cmpCurves = !sh ? null : past ? (H && H.days[LIVE.date] ? Object.fromEntries(["gmv", "orders", "sessions"].map((k) => { let r = 0; return [k, H.days[LIVE.date][LIVE_IX[k]].map((v) => (r += v))]; })) : null)
       : Object.fromEntries(["gmv", "orders", "sessions"].map((k) => [k, sh.curves.series[k][typ ? "typical" : "yesterday"]]));

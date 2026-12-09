@@ -709,3 +709,55 @@ def test_history_publishes_the_app_split_of_past_days():
     st2.d["cache/live/history.json"]["extra"] = None
     live.history(cfg, st2, None, now, {}, {}, {}, {})
     assert "channels" not in st2.d["pages/live_history.json"]
+
+
+SUSPENDED = {"enabled": 6, "serving": 0, "by_status": {"SUSPENDED": 6, "ENDED": 3}, "budget": {
+    "ends": "2026-12-09 00:00:00",
+    "budgets": [{"start": "2026-10-08 12:11:47", "end": "2026-12-09 00:00:00", "limit": 5000000.0, "served": 4736636.89}]}}
+
+
+def test_google_with_no_campaign_serving_is_a_true_zero_with_the_reason():
+    now = dt.datetime(2026, 12, 9, 10, 56, tzinfo=IST)
+    why = live.google_not_serving(SUSPENDED, now)
+    assert why.startswith("Google Ads is not running: the account budget ended 9 Dec 00:00 and no new one is approved")
+    assert "(6 suspended)" in why  # campaigns that ran to their end date are not counted
+    # still serving somewhere, or nothing enabled: not an outage (just reporting late)
+    assert live.google_not_serving({**SUSPENDED, "serving": 1}, now) is None
+    assert live.google_not_serving({**SUSPENDED, "enabled": 0}, now) is None
+    assert live.google_not_serving(None, now) is None
+    # a budget in force but spent
+    used = {**SUSPENDED, "budget": {"ends": "2026-12-31 00:00:00", "budgets": [{"start": "2026-12-01 00:00:00", "end": "2026-12-31 00:00:00", "limit": 100.0, "served": 100.0}]}}
+    assert "budget is used up" in live.google_not_serving(used, now)
+    # no billing access: the campaign statuses alone
+    assert live.google_not_serving({**SUSPENDED, "budget": None}, now).startswith("Google Ads is not running: none of the 6")
+    rows = [{"date": "2026-12-08", "campaign_id": "1", "campaign_name": "WOA_Pmax_UAS", "spend": 1000.0,
+             "impressions": 10, "clicks": 1, "conversions": 1.0, "conversion_value": 2000.0}]
+    late = live.ads_block(rows, "2026-12-09", "2026-12-08", CFG, "conversion_value", "conversions", None)
+    assert late["today"] is None and late["na"] == "no spend reported for today yet" and "alert" not in late
+    off = live.ads_block(rows, "2026-12-09", "2026-12-08", CFG, "conversion_value", "conversions", None, None, why)
+    assert off["today"]["spend"] == 0 and off["na"] is None and off["alert"] == why
+
+
+def test_a_stopped_google_still_lets_spend_and_roas_add_up_and_emails_once_a_day():
+    yday = (NOW.date() - dt.timedelta(days=1)).isoformat()
+    g = [{"date": yday, "campaign_id": "1", "campaign_name": "WOA_Pmax_UAS", "spend": 1000.0,
+          "impressions": 10, "clicks": 1, "conversions": 1.0, "conversion_value": 2000.0}]
+    plain = live.build({**inputs(), "google_rows": g}, CFG, NOW)
+    stopped = live.build({**inputs(), "google_rows": g, "google_serving": SUSPENDED}, CFG, NOW)
+    assert plain["google"]["today"] is None  # reporting late: not available, as before
+    assert stopped["google"]["today"]["spend"] == 0 and stopped["google"]["alert"]
+    assert stopped["notes"][0] == stopped["google"]["alert"]
+    st = MemStore()
+    sent = []
+    orig = live.alerts.send
+    live.alerts.send = lambda t, lines: sent.append(t)
+    try:
+        assert live.alert_not_serving(st, {"google": {"alert": "x"}}, NOW)
+        assert not live.alert_not_serving(st, {"google": {"alert": "x"}}, NOW + dt.timedelta(minutes=15))
+        assert live.alert_not_serving(st, {"google": {"alert": "x"}}, NOW + dt.timedelta(days=1))
+        assert not live.alert_not_serving(st, {"google": {}}, NOW + dt.timedelta(days=2))
+    finally:
+        live.alerts.send = orig
+    assert len(sent) == 2
+    # with Google serving the page is as before
+    assert live.build({**inputs(), "google_rows": g, "google_serving": {**SUSPENDED, "serving": 2}}, CFG, NOW)["google"] == plain["google"]

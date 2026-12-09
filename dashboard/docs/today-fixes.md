@@ -73,3 +73,10 @@ The rate columns are coloured against the day's middle hour so far.
 `compare` prints every difference in Overview, Funnel and Marketing (range
 engine) and Today (24 Nov 10:00–12:59, 23 Nov, 1–4 Nov). "PASS" means none.
 Snapshots go to `~/integrity`, never into the repository.
+
+## Google Ads not running
+
+When Google has reported nothing for today, the live job asks Google whether the account's enabled campaigns are serving. This is a read-only check (`google_ads.serving`: campaign serving status and the account budgets).
+
+- **Some campaign is serving:** an empty report just means Google is reporting late, as it usually does in the morning. Google spend stays "not available", as before.
+- **None is serving:** today is a true ₹0. Performance spend and Blended ROAS still add up, and a red warning above the cards gives the cause: the account budget ended (or is used up) and how many campaigns are suspended. The warning also goes into the page notes, and an email alert is sent once a day through the dashboard's usual alert route.

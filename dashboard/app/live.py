@@ -418,6 +418,28 @@ def _ad_totals(
     return out, table
 
 
+def google_not_serving(srv: dict | None, now: dt.datetime) -> str | None:
+    """Why Google Ads is not running, when none of its enabled campaigns is
+    serving (google_ads.serving), else None. The account budget in force
+    (start <= now < end, in the account's time zone, IST) decides the cause
+    where it can be read."""
+    if not srv or not srv.get("enabled") or srv.get("serving"):
+        return None
+    st = ", ".join(f"{n} {k.lower()}" for k, n in sorted(srv["by_status"].items()) if k != "ENDED")
+    why = f"none of the {srv['enabled']} enabled campaigns is serving ({st})"
+    bud = srv.get("budget")
+    if bud is not None:
+        stamp = now.strftime("%Y-%m-%d %H:%M:%S")
+        cur = [b for b in bud.get("budgets") or [] if (b.get("start") or "") <= stamp < (b.get("end") or "9999")]
+        if not cur:
+            end = bud.get("ends")
+            when = dt.datetime.strptime(end[:16], "%Y-%m-%d %H:%M").strftime("%-d %b %H:%M") if end and end != "9999" else None
+            why = f"the account budget {'ended ' + when if when else 'is not in force'} and no new one is approved; " + why
+        elif any(b.get("limit") and b["served"] >= b["limit"] for b in cur):
+            why = "the account budget is used up; " + why
+    return "Google Ads is not running: " + why + ". Add or raise the account budget in Google Ads (Billing → Account budget)."
+
+
 def ads_block(
     rows: list[dict] | None,
     today: str,
@@ -427,7 +449,11 @@ def ads_block(
     count_key: str,
     reason: str | None,
     aware_ids: set[str] | None = None,
+    not_serving: str | None = None,
 ) -> dict:
+    """Today and yesterday by campaign. No rows for today usually means the
+    platform is reporting late (not available); when the platform says it is
+    not running at all (`not_serving`), today is a true zero, with the alert."""
     if rows is None:
         return {"na": reason or "not available"}
     t, table = _ad_totals(
@@ -446,7 +472,11 @@ def ads_block(
     )
     has_today = any(r["date"] == today for r in rows)
     has_yday = any(r["date"] == yesterday for r in rows)
+    alert = None
+    if not has_today and not_serving:
+        has_today, alert = True, not_serving
     return {
+        **({"alert": alert} if alert else {}),
         "today": t if has_today else None,
         "yesterday": y if has_yday else None,
         "spend_pct_of_yesterday": (
@@ -693,7 +723,10 @@ def build(inp: dict, cfg: dict, now: dt.datetime) -> dict:
         "conversions",
         unavailable.get("google"),
         set(inp.get("google_aware_ids") or []),
+        google_not_serving(inp.get("google_serving"), now),
     )
+    if google_blk.get("alert"):
+        notes.insert(0, google_blk["alert"])
 
     # -- returns cards (same definitions as the D-1 pulse) ------------------
     gmv_now = next(
@@ -1918,6 +1951,12 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
             )
         except Exception as exc:
             unavailable["google"] = f"Google Ads API: {exc}"
+        # nothing for today yet: reporting late, or not running at all?
+        if "google_rows" in inp and not any(r["date"] == day for r in inp["google_rows"]):
+            try:
+                inp["google_serving"] = google_ads.serving(gcfg, creds)
+            except Exception as exc:
+                notes["google_serving"] = f"Google Ads serving status could not be read: {exc}"
     # Today fixes: spend per hour today (Meta and Google, from their APIs)
     if "v2" in inp:
         ah: dict = {"errors": {}}
@@ -1965,12 +2004,28 @@ def run() -> int:
     page = build(inp, cfg, now)
     store.put_json("pages/live.json", page)
     save_spend_snapshot(store, cfg, now, page)
+    alert_not_serving(store, page, now)
     alerts.log(
         "Live refresh finished",
         unavailable=list(page["unavailable"]),
         at=page["generated_at"],
     )
     return 0
+
+
+def alert_not_serving(store, page: dict, now: dt.datetime) -> bool:
+    """Email once a day when an ad platform says it is not running at all
+    (the dashboard's usual alert route). Returns whether one was sent."""
+    msg = (page.get("google") or {}).get("alert")
+    if not msg:
+        return False
+    sent = store.get_json("status/live_alerts.json") or {}
+    if sent.get("google_not_serving") == now.date().isoformat():
+        return False
+    alerts.send(f"Asaya dashboard: Google Ads is not running ({now:%d %b %H:%M} IST)",
+                [msg, "Google spend counts as ₹0 on the Today tab until campaigns serve again."])
+    store.put_json("status/live_alerts.json", {**sent, "google_not_serving": now.date().isoformat()})
+    return True
 
 
 def _alert_crash(exc: Exception) -> None:
