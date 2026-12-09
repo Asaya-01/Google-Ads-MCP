@@ -56,6 +56,8 @@ def app_fragment() -> str:
         ("/*__TODAY_CHANNEL__*/", "today_channel.js"),
         ("/*__ASK_CSS__*/", "ask.css"),
         ("/*__ASK__*/", "ask.js"),
+        ("/*__MOBILE_CSS__*/", "mobile.css"),
+        ("/*__MOBILE__*/", "mobile.js"),
     ):
         html = html.replace(
             marker, (STATIC_DIR / name).read_text(encoding="utf-8")

@@ -36,6 +36,18 @@ def test_ask_claude_is_inlined_and_mounted():
     assert "askMount();" in html and "/api/ask" in html
 
 
+def test_the_phone_styles_and_script_are_inlined_last():
+    html = settings.app_fragment()
+    assert "__MOBILE" not in html and "/*__" not in html
+    # the phone rules come after the shared ones, so they win on a phone
+    assert html.index(".m-sheet") > html.index(".kpis.seven")
+    assert "(function mobile()" in html and "m-hide" in html
+    css = (settings.STATIC_DIR / "mobile.css").read_text(encoding="utf-8")
+    # form fields at 16px: below that iOS zooms the page in on a tap
+    assert "font-size: 16px" in css
+    assert "</script" not in (settings.STATIC_DIR / "mobile.js").read_text(encoding="utf-8")
+
+
 def test_the_retention_files_are_inlined_without_leftover_markers():
     html = settings.app_fragment()
     assert "__RETENTION_" not in html

@@ -151,6 +151,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
 /*__RANGE_CSS__*/
 /*__ASK_CSS__*/
 /*__UI_CSS__*/
+/*__MOBILE_CSS__*/
 </style>
 <script>try { if (localStorage.getItem("asaya-theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) { /* storage blocked: stay light */ }</script>
 
@@ -377,6 +378,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
   /*__SEO__*/
   /*__PROFITABILITY__*/
   /*__ASK__*/
+  /*__MOBILE__*/
 
   /* Data health: "Can I trust these numbers?" Source status, data checks,
      the sale calendar, known exceptions, the metric dictionary and every
@@ -832,7 +834,9 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
     if (!el) return;
     const now = new Date(), ist = (o) => now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", ...o });
     const d1 = state.status && state.status.d1;
-    el.innerHTML = `<b>${esc(ist({ weekday: "short", day: "numeric", month: "short", year: "numeric" }))}</b>${d1 ? `<span class="rg-dim"> · reports to ${esc(new Date(d1 + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))}</span>` : ""}`;
+    // the smallest phones (iPhone SE) get "Wed, 9 Dec" so the header fits on one line
+    const tiny = window.matchMedia && window.matchMedia("(max-width: 380px)").matches;
+    el.innerHTML = `<b>${esc(ist(tiny ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "short", day: "numeric", month: "short", year: "numeric" }))}</b>${d1 ? `<span class="rg-dim"> · reports to ${esc(new Date(d1 + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }))}</span>` : ""}`;
     el.title = `Today (IST). Range tabs report complete days up to ${d1 || "the last refresh"}; the Today tab is live.`;
   }
   paintToday(); setInterval(paintToday, 60000);

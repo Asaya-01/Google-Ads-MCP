@@ -1,0 +1,115 @@
+/* ------------------------------------------------------------------ phones
+   iPhone and Android, portrait (up to 640px wide). Loaded last, so it wins
+   over the tab styles; rules start with `body` where a tab's own <style>,
+   added later at run time, would otherwise win. Desktop is untouched. */
+@media (max-width: 640px) {
+  /* header: the brand row, the tabs and the date bar take a third of the
+     screen; mobile.js slides them away while scrolling down and back on the
+     first scroll up */
+  /* no will-change / transform on the shown header: either would make the date
+     picker (a fixed sheet inside it) sit relative to the header, not the screen */
+  .bar { transition: transform 0.22s ease, box-shadow 0.15s ease; }
+  .bar.m-hide { transform: translateY(-100%); box-shadow: none; }
+  .bar-inner { padding-block: 6px; gap: 6px 8px; }
+  /* the tab strip scrolls sideways: a fade at the right edge says there is more */
+  nav.tabs { scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+  nav.tabs::-webkit-scrollbar { display: none; }
+  nav.tabs { align-items: center; }
+  nav.tabs a { box-sizing: border-box; scroll-snap-align: start; padding: 7px 10px; min-height: 34px; display: inline-flex; align-items: center; flex: none; }
+  .bar-right .spill { padding: 6px 10px; }
+
+  /* the date bar: a full summary line (no "…"), buttons big enough to tap */
+  body .rg-info { white-space: normal; overflow: visible; text-overflow: clip; contain: none; line-height: 1.35; }
+  body .rg-line .seg button, body .rg-line .rg-chip { min-height: 32px; }
+
+  /* segmented buttons: one row that scrolls sideways, never a pill broken over
+     two lines */
+  body .seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; vertical-align: middle; }
+  body .seg::-webkit-scrollbar { display: none; }
+  body .seg button { flex: none; white-space: nowrap; min-height: 32px; }
+  body .seg, .ctl, .ctl > *, .sec-head > *, .filter-row, .filter-row > *, .mv-filters > * { min-width: 0; max-width: 100%; }
+  .ctl select, .filter-row select, .mv-filters select { max-width: 100%; }
+  body .subtabs { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; flex-wrap: nowrap; max-width: 100%; }
+  body .subtabs::-webkit-scrollbar { display: none; }
+  body .subtabs a { flex: none; white-space: nowrap; padding: 10px 12px; }
+
+  /* nothing in a tab may be wider than the screen */
+  main > *, section.card > *, .card > * { min-width: 0; }
+  section.card { max-width: 100%; }
+  .cols-2 > * { min-width: 0; }
+  img, svg, canvas { max-width: 100%; }
+
+  /* KPI cards: the whole label and the whole reason, wrapped, not cut with "…"
+     (there is no hover on a phone to read the rest) */
+  .kpi-l { align-items: flex-start; }
+  body .kpi-n { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; overflow-wrap: break-word; }
+  body .kpi-d { white-space: normal; flex-wrap: wrap; }
+  body .kpi-d .na { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; font-size: 12px; }
+  .kpi-v { font-size: 21px; }
+
+  /* tables: a name column keeps whole words (no "Maha / rashtr / a") */
+  body table td.text { min-width: 92px; overflow-wrap: break-word; word-break: normal; }
+  body table.pin-first td:first-child.text, body table.pin-first th:first-child.text { max-width: 46vw; white-space: normal; }
+  .table-wrap, .tbl-wrap { -webkit-overflow-scrolling: touch; }
+
+  /* form fields: 16px or iOS zooms the whole page in when one is tapped */
+  input, select, textarea { font-size: 16px !important; }
+  select { max-width: 100%; }
+
+  /* Meta / Google filters: not pinned under the header on a phone (pinned they
+     covered half the screen) */
+  body .mv-filters { position: static; }
+  body .mv-filters #mv-q, body .mv-filters input[type="search"] { min-width: 0; flex-basis: 100%; }
+
+  /* Meta funnel strip: the steps stack top to bottom */
+  body .mv-funnel { flex-direction: column; overflow-x: visible; }
+  body .mv-step { min-width: 0; }
+  body .mv-rate { min-width: 0; grid-auto-flow: column; justify-content: start; align-items: baseline; gap: 8px; padding: 6px 12px; }
+  body .mv-rate .mv-arrow { display: inline-block; transform: rotate(90deg); }
+
+  /* Google's Brand / Non-brand panels: a long value wraps under its label
+     instead of running over it */
+  body .gv-pl { grid-template-columns: minmax(42%, 1fr) minmax(0, auto) auto; }
+  body .gv-pl > b { text-align: right; overflow-wrap: break-word; min-width: 0; }
+
+  /* Profitability cards: the change on one line, the trend line under it */
+  body .pf-k .s { flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+  body .pf-k .s > :first-child { white-space: nowrap; }
+
+  /* drawers (Meta, Google, Awareness geo): exactly the screen, over the header,
+     with room for the notch and the home bar */
+  body .mv-drawer, body .aw-drawer { box-sizing: border-box; left: 0; right: 0; width: auto; min-width: 0; max-width: 100vw; top: 0; z-index: 60;
+    padding-top: max(14px, env(safe-area-inset-top, 0px)); padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); border-left: 0; }
+  body .mv-drawer .mv-dctl select { max-width: 100%; }
+
+  /* pop-ups (date picker, compare): a sheet at the bottom, inside the screen
+     even with the iOS toolbar showing */
+  body .rg-pop { max-height: 86dvh; }
+
+  /* the Ask Claude panel follows the keyboard on iOS */
+  .ask-panel { height: min(88dvh, calc(100dvh - 48px)); }
+}
+
+/* very small phones (iPhone SE, 360px Androids) */
+@media (max-width: 380px) {
+  .bar-right { gap: 4px; }
+  .bar-right .spill { font-size: 11.5px; padding: 5px 8px; }
+  .kpi { padding: 9px 9px; }
+  .kpi-v { font-size: 19px; }
+  section.card { padding: 12px; }
+}
+
+/* touch screens: the "i" notes and the hover reasons open as a sheet at the
+   bottom of the screen on tap (mobile.js), not as a hover bubble that can run
+   off the screen edge */
+@media (hover: none) {
+  .tip { width: 22px; height: 22px; font-size: 12px; margin: -3px -2px; }
+  .tip::after { display: none !important; }
+}
+.m-sheet { position: fixed; z-index: 90; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom, 0px)); max-height: 50vh; overflow-y: auto;
+  padding: 12px 40px 12px 14px; border-radius: 12px; background: var(--ink); color: var(--surface); font: 400 13.5px/1.5 var(--font-body);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); white-space: pre-line; }
+.m-sheet[hidden] { display: none; }
+.m-sheet button { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+@media print { .m-sheet { display: none !important; } }
