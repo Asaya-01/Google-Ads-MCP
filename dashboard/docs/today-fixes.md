@@ -78,5 +78,6 @@ Snapshots go to `~/integrity`, never into the repository.
 
 When Google has reported nothing for today, the live job asks Google whether the account's enabled campaigns are serving. This is a read-only check (`google_ads.serving`: campaign serving status and the account budgets).
 
-- **Some campaign is serving:** an empty report just means Google is reporting late, as it usually does in the morning. Google spend stays "not available", as before.
+- **Some campaign is serving:** an empty report means Google hasn't reported yet (campaigns just restarted, or Google is late). Google counts as ₹0 so far, flagged "est." with the reason, so Performance spend and Blended ROAS still show. Real spend replaces it on the first run after Google reports.
+- **Status can't be read:** Google spend stays "not available", as before.
 - **None is serving:** today is a true ₹0. Performance spend and Blended ROAS still add up, and a red warning above the cards gives the cause: the account budget ended (or is used up) and how many campaigns are suspended. The warning also goes into the page notes, and an email alert is sent once a day through the dashboard's usual alert route.
