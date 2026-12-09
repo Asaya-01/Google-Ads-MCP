@@ -379,6 +379,14 @@ const pfLabels = {
     ctx.restore();
   },
 };
+/* phones: long line names wrap onto two short lines instead of being cut at
+   the chart's left edge */
+const pfNarrow = (canvas) => !!canvas && canvas.parentElement.clientWidth < 560;
+function pfWrapTick(v) {
+  const t = String(this.getLabelForValue(v)), out = [];
+  for (const w of t.split(" ")) { const last = out[out.length - 1]; if (last && (last + " " + w).length <= 16) out[out.length - 1] = last + " " + w; else out.push(w); }
+  return out.length > 2 ? [out[0], out.slice(1).join(" ").slice(0, 15) + "…"] : out;
+}
 function pfCharts(P) {
   if (!window.Chart) return;
   const i = PF.mi, el = (id) => document.getElementById(id);
@@ -401,11 +409,19 @@ function pfCharts(P) {
       const sv = pfV(P, s, i); push((pfLine(P, s) || {}).name || s, 0, sv, "sub"); level = sv;
     }
     for (const s of steps) { const amt = s.kind === "sub" ? s.to : s.from - s.to; labels.push([pfInr(s.kind === "sub" ? amt : -amt), nr ? pfPct(amt / nr) : ""]); }
+    /* a phone has no room for a dozen upright bars and their labels: the same
+       waterfall runs top to bottom, each label on one line beside its bar */
+    const narrow = pfNarrow(el("c-pf-wf"));
+    if (narrow) el("c-pf-wf").parentElement.style.height = Math.max(380, steps.length * 34 + 50) + "px";
+    const wfLabels = narrow ? labels.map(([a, b]) => [b ? `${a} · ${b}` : a, ""]) : labels;
+    const wfScales = narrow
+      ? { y: { grid: { display: false }, ticks: { color: css("--ink-2"), font: { size: 11 }, autoSkip: false, callback: pfWrapTick } }, x: { ...axisOpts("inr"), grid: { color: css("--line") } } }
+      : { x: xAxis, y: { ...axisOpts("inr") } };
     baseChart(el("c-pf-wf"), { type: "bar", data: { labels: steps.map((s) => s.name), datasets: [{ label: "₹", data: steps.map((s) => [s.from, s.to]),
       backgroundColor: steps.map((s) => (s.kind === "sub" ? sub : s.st === "derived" ? est : pfColor(cost, 0.55))), borderRadius: 2, borderSkipped: false, maxBarThickness: 46 }] },
-      options: { layout: { padding: { top: 32 } }, onClick: (_e, els) => { const s = els[0] && steps[els[0].index]; if (s && s.group) { PF.open.has(s.group) ? PF.open.delete(s.group) : PF.open.add(s.group); pfDraw(P); } },
-        plugins: { legend: { display: false }, pfLabels: { text: labels }, tooltip: { callbacks: { label: (c) => { const s = steps[c.dataIndex], amt = s.kind === "sub" ? s.to : s.to - s.from; const lines = [` ${pfInr(amt)} · ${pfPct(amt / nr)} of net revenue`]; if (s.group && !PF.open.has(s.group)) lines.push(" click to open its lines"); if (s.st === "derived") lines.push(" derived from finance's stated figures"); return lines; } } } },
-        scales: { x: xAxis, y: { ...axisOpts("inr") } } }, plugins: [pfLabels] }, "inr");
+      options: { ...(narrow ? { indexAxis: "y" } : {}), layout: { padding: narrow ? { right: 96 } : { top: 32 } }, onClick: (_e, els) => { const s = els[0] && steps[els[0].index]; if (s && s.group) { PF.open.has(s.group) ? PF.open.delete(s.group) : PF.open.add(s.group); pfDraw(P); } },
+        plugins: { legend: { display: false }, pfLabels: narrow ? { horizontal: true, align: "left", text: wfLabels } : { text: labels }, tooltip: { callbacks: { label: (c) => { const s = steps[c.dataIndex], amt = s.kind === "sub" ? s.to : s.to - s.from; const lines = [` ${pfInr(amt)} · ${pfPct(amt / nr)} of net revenue`]; if (s.group && !PF.open.has(s.group)) lines.push(" click to open its lines"); if (s.st === "derived") lines.push(" derived from finance's stated figures"); return lines; } } } },
+        scales: wfScales }, plugins: [pfLabels] }, "inr");
   }
   const bridgeChart = (id, keys, to) => {
     if (!el(id)) return;
@@ -415,10 +431,11 @@ function pfCharts(P) {
     let lv = start; const bars = [{ name: pfCmpLabel(P), from: 0, to: start, sub: true }];
     for (const p of parts) { bars.push({ name: p.name, from: lv, to: lv + p.d, d: p.d }); lv += p.d; }
     bars.push({ name: pfMonth(P.months[i]), from: 0, to: end, sub: true });
+    if (pfNarrow(el(id))) el(id).parentElement.style.height = Math.max(260, bars.length * 32 + 50) + "px";
     baseChart(el(id), { type: "bar", data: { labels: bars.map((b) => b.name), datasets: [{ label: "pp", data: bars.map((b) => [b.from, b.to]),
       backgroundColor: bars.map((b) => (b.sub ? sub : b.d >= 0 ? pfColor(css("--good"), 0.7) : pfColor(cost, 0.75))), borderRadius: 2, borderSkipped: false, maxBarThickness: 18 }] },
       options: { indexAxis: "y", layout: { padding: { right: 56 } }, plugins: { legend: { display: false }, pfLabels: { horizontal: true, align: "left", text: bars.map((b) => [b.sub ? pfPct(b.to) : pfPp(b.d), ""]) }, tooltip: { callbacks: { label: (c) => { const b = bars[c.dataIndex]; return b.sub ? ` ${pfPct(b.to)}` : ` ${pfPp(b.d)} of net revenue`; } } } },
-        scales: { y: { grid: { display: false }, ticks: { color: css("--ink-2"), font: { size: 11.5 } } }, x: { ...axisOpts("pct"), grid: { color: css("--line") } } } }, plugins: [pfLabels] }, "pct");
+        scales: { y: { grid: { display: false }, ticks: { color: css("--ink-2"), font: { size: 11.5 }, autoSkip: false, callback: pfNarrow(el(id)) ? pfWrapTick : undefined } }, x: { ...axisOpts("pct"), grid: { color: css("--line") } } } }, plugins: [pfLabels] }, "pct");
   };
   bridgeChart("c-pf-b1", ["cogs", "freight", "fees", "packaging", "storage", "logistics"], "cm1");
   bridgeChart("c-pf-b3", ["cogs", "freight", "fees", "packaging", "storage", "logistics", "ads", "promos", "samples", "influencer", "agency"], "cm3");
