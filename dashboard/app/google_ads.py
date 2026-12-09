@@ -575,3 +575,41 @@ def fetch_reach(cfg: dict, creds: dict, campaign_ids: list[str], since: str, unt
     users = sum(int((r.get("metrics") or {}).get("uniqueUsers") or 0) for r in rows)
     impr = sum(int((r.get("metrics") or {}).get("impressions") or 0) for r in rows)
     return {"reach": users or None, "frequency": (impr / users) if users else None, "campaigns": len(rows)}
+
+
+def serving(cfg: dict, creds: dict) -> dict:
+    """Whether the account's campaigns are serving right now, and why not:
+    read when Google has reported nothing for today, to tell "reporting
+    late" (normal in the morning) from "not running" (a budget or billing
+    stop). Read-only. {"enabled": n, "serving": n, "by_status": {status: n},
+    "budget": {"in_force": bool, "ended": "YYYY-MM-DD HH:MM:SS" | None,
+    "used_up": bool} | None}."""
+    rows = _search_stream(
+        cfg, creds,
+        "SELECT campaign.id, campaign.serving_status FROM campaign "
+        "WHERE campaign.status = 'ENABLED'",
+    )
+    by: dict[str, int] = {}
+    for r in rows:
+        st = (r.get("campaign") or {}).get("servingStatus") or "UNKNOWN"
+        by[st] = by.get(st, 0) + 1
+    live = {k: v for k, v in by.items() if k != "ENDED"}
+    out = {"enabled": sum(live.values()), "serving": by.get("SERVING", 0), "by_status": by, "budget": None}
+    try:
+        bud = _search_stream(
+            cfg, creds,
+            "SELECT account_budget.status, account_budget.approved_start_date_time, "
+            "account_budget.approved_end_date_time, account_budget.approved_spending_limit_micros, "
+            "account_budget.amount_served_micros FROM account_budget",
+        )
+    except GoogleAdsError:  # no billing read access: the campaign statuses still stand
+        return out
+    approved = [(b.get("accountBudget") or {}) for b in bud]
+    approved = [b for b in approved if b.get("status") == "APPROVED"]
+    ends = sorted(b.get("approvedEndDateTime") or "9999" for b in approved)
+    out["budget"] = {"ends": ends[-1] if ends else None, "budgets": [
+        {"start": b.get("approvedStartDateTime"), "end": b.get("approvedEndDateTime"),
+         "limit": int(b["approvedSpendingLimitMicros"]) / 1_000_000 if b.get("approvedSpendingLimitMicros") else None,
+         "served": int(b.get("amountServedMicros") or 0) / 1_000_000}
+        for b in approved]}
+    return out
