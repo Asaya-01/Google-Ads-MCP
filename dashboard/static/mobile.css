@@ -51,6 +51,17 @@
   /* tables: a name column keeps whole words (no "Maha / rashtr / a") */
   body table td.text { min-width: 92px; overflow-wrap: break-word; word-break: normal; }
   body table.pin-first td:first-child.text, body table.pin-first th:first-child.text { max-width: 46vw; white-space: normal; }
+  /* a long name (campaign, landing page, query, product) wraps inside its own
+     cell. Cut to one line with "…" it was wider than the pinned column and
+     ran over the numbers beside it */
+  body td .trunc { display: block; white-space: normal; overflow-wrap: anywhere; word-break: normal; text-overflow: clip; min-width: 140px; max-width: 46vw; line-height: 1.3; }
+  /* Meta / Google explorer and matrix names wrap in their cell too */
+  body .mv-ncell, body .mv-ncell .mv-name, body .mv-matrix td.text { white-space: normal; }
+  body .mv-ncell .mv-name { overflow-wrap: anywhere; }
+  body .mv-ncell { min-width: 150px; }
+  /* Awareness: the 12-week trend line sits under the index, not beside it */
+  body td .aw-spark { display: block; margin: 2px 0 0 auto; max-width: none; flex: none; }
+  body td:has(> .aw-spark) { min-width: 82px; }
   .table-wrap, .tbl-wrap { -webkit-overflow-scrolling: touch; }
 
   /* form fields: 16px or iOS zooms the whole page in when one is tapped */

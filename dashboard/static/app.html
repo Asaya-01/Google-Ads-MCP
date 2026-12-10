@@ -693,7 +693,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
       const flagged = (r) => hourNow >= after && (r.spend || 0) >= minS && !r.value && !r.awareness && r.kind !== "social";
       const n = rows.filter(flagged).length;
       return rgSec(title, n ? `${n} campaign${n === 1 ? "" : "s"} with spend and no return yet` : "sorted by spend", table([
-        { label: "Campaign", text: true, render: (r) => `<span class="trunc" title="${esc(r.campaign)}">${esc(r.campaign)}</span>${r.awareness ? ' <span class="sub">Awareness</span>' : r.kind === "social" ? ' <span class="sub">Reach</span>' : ""}${flagged(r) ? ` <span class="chip pending" title="Spent ₹${inGroup.format(minS)} or more with no platform value after ${after}:00. Platforms attribute late: a watch flag, not a verdict.">⚑ no return yet</span>` : ""}` },
+        { label: "Campaign", text: true, render: (r) => `<span class="trunc" title="${esc(r.campaign)}">${esc(r.campaign).replace(/_/g, "_<wbr>")}</span>${r.awareness ? ' <span class="sub">Awareness</span>' : r.kind === "social" ? ' <span class="sub">Reach</span>' : ""}${flagged(r) ? ` <span class="chip pending" title="Spent ₹${inGroup.format(minS)} or more with no platform value after ${after}:00. Platforms attribute late: a watch flag, not a verdict.">⚑ no return yet</span>` : ""}` },
         { label: "Spend", render: (r) => esc(fmt(r.spend, "inr") ?? "n/a") },
         { label: mHead("platform_revenue", "Platform value"), render: (r) => esc(fmt(r.value, "inr") ?? "n/a") },
         ...(RG.scope === "aw" ? [] : [{ label: mHead("platform_roas"), render: (r) => (r.roas === null ? '<span class="na">–</span>' : esc(fmt(r.roas, "x"))) }]),
