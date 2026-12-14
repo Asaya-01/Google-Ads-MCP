@@ -766,3 +766,18 @@ def test_a_stopped_google_still_lets_spend_and_roas_add_up_and_emails_once_a_day
     assert it["google_spend"]["value"] == 0 and it["google_spend"]["estimate"] and "not reported" in it["google_spend"]["note"]
     # status unknown (no serving read): not available, as before
     assert plain["google"]["na"] == "no spend reported for today yet"
+
+
+def test_meta_spend_alone_still_gives_spend_but_no_meta_roas():
+    rows = [
+        {**r, "purchase_value": None, "purchases": None, "spend_only": True}
+        for r in ad_rows(1000, 3000)
+    ]
+    page = live.build(inputs(meta_rows=rows), CFG, NOW)
+    m = page["meta"]
+    assert m["today"]["spend"] == 1500 and m["today"]["perf_spend"] == 1000
+    assert m["today"]["roas"] is None and m["today"]["perf_value"] is None
+    assert all(c["value"] is None and c["roas"] is None for c in m["campaigns"])
+    cards = {c["key"]: c for c in page["cards"]}
+    assert cards["meta_roas"]["value"] is None
+    assert "only Meta spend" in cards["meta_roas"]["na"]

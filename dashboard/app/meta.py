@@ -32,7 +32,12 @@ ACTION_TYPES = {
 }
 
 
-def _fields(level: str, reach: bool) -> str:
+SPEND_FIELDS = "date_start,account_id,campaign_id,campaign_name,spend,impressions,clicks"
+
+
+def _fields(level: str, reach: bool, spend_only: bool = False) -> str:
+    if spend_only:
+        return SPEND_FIELDS
     f = FIELDS if level == "ad" else FIELDS.replace("adset_id,adset_name,ad_id,ad_name,", "")
     return f if reach else f.replace(",reach,frequency", "")
 
@@ -199,8 +204,12 @@ def fetch_insights(
     level: str = "ad",
     reach: bool = True,
     patience: str = "full",
+    spend_only: bool = False,
 ) -> list[dict]:
-    """Daily rows per ad (or campaign). reach=False leaves out reach and
+    """Daily rows per ad (or campaign). spend_only=True asks for spend,
+    impressions and clicks alone (campaign level), without the purchase
+    actions: the live job's fallback when Meta keeps failing the full
+    request; purchases and purchase value then come back as None. reach=False leaves out reach and
     frequency, the slowest fields for Meta to work out, where they are not
     used (the live Today pull). patience="short" waits less between tries
     and on a background report, for the live job, which must finish well
@@ -212,13 +221,30 @@ def fetch_insights(
         "level": level,
         "time_increment": 1,
         "time_range": json.dumps({"since": since, "until": until}),
-        "fields": _fields(level, reach),
+        "fields": _fields(level, reach, spend_only),
         "limit": 500,
         "access_token": token,
     }
     rows: list[dict] = []
     base = f"https://graph.facebook.com/{cfg['graph_api_version']}"
     for r in _insights(base, account_id, params, waits, async_timeout):
+        if spend_only:
+            rows.append(
+                {
+                    "date": r["date_start"],
+                    "account_id": account_id,
+                    "account_name": cfg["accounts"][account_id],
+                    "campaign_id": r.get("campaign_id"),
+                    "campaign_name": r.get("campaign_name") or "",
+                    "spend": float(r.get("spend") or 0),
+                    "impressions": int(r.get("impressions") or 0),
+                    "clicks": int(r.get("clicks") or 0),
+                    "purchases": None,
+                    "purchase_value": None,
+                    "spend_only": True,
+                }
+            )
+            continue
         rows.append(
             {
                 "date": r["date_start"],
@@ -284,11 +310,14 @@ def fetch_all(
     level: str = "ad",
     reach: bool = True,
     patience: str = "full",
+    spend_only: bool = False,
 ) -> list[dict]:
     rows: list[dict] = []
     for account_id in cfg["accounts"]:
         rows.extend(
-            fetch_insights(token, cfg, account_id, since, until, level, reach, patience)
+            fetch_insights(
+                token, cfg, account_id, since, until, level, reach, patience, spend_only
+            )
         )
     return rows
 

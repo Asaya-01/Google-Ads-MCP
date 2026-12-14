@@ -691,7 +691,7 @@ td .cell-na { color: var(--muted); cursor: help; border-bottom: 1px dotted var(-
     const adTable = (title, blk) => {
       if (blk.na && !blk.today) return rgSec(title, "", `<p class="na">Source late: ${esc(blk.na)}</p>`);
       const rows = blk.campaigns.filter((c) => rgKeep(c.kind || c.awareness, RG.scope)).sort((x, y) => (y.spend || 0) - (x.spend || 0));
-      const flagged = (r) => hourNow >= after && (r.spend || 0) >= minS && !r.value && !r.awareness && r.kind !== "social";
+      const flagged = (r) => hourNow >= after && (r.spend || 0) >= minS && !r.value && r.value !== null && !r.awareness && r.kind !== "social";
       const n = rows.filter(flagged).length;
       return rgSec(title, n ? `${n} campaign${n === 1 ? "" : "s"} with spend and no return yet` : "sorted by spend", table([
         { label: "Campaign", text: true, render: (r) => `<span class="trunc" title="${esc(r.campaign)}">${esc(r.campaign).replace(/_/g, "_<wbr>")}</span>${r.awareness ? ' <span class="sub">Awareness</span>' : r.kind === "social" ? ' <span class="sub">Reach</span>' : ""}${flagged(r) ? ` <span class="chip pending" title="Spent ₹${inGroup.format(minS)} or more with no platform value after ${after}:00. Platforms attribute late: a watch flag, not a verdict.">⚑ no return yet</span>` : ""}` },

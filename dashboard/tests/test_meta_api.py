@@ -122,3 +122,10 @@ def test_a_network_failure_never_shows_the_token(monkeypatch):
     with pytest.raises(meta.MetaError) as e:
         meta.day_total("SECRET123", CFG, "2026-12-14")
     assert "SECRET123" not in str(e.value)
+
+
+def test_spend_only_asks_for_no_purchase_actions(monkeypatch):
+    calls = fake(monkeypatch, lambda m, u, p, n: Resp({"data": [ROW]}))
+    rows = meta.fetch_all("t", CFG, "2026-12-14", "2026-12-14", level="campaign", spend_only=True)
+    assert "actions" not in calls[0][2]["fields"]
+    assert rows[0]["spend"] == 100 and rows[0]["purchase_value"] is None and rows[0]["spend_only"]
