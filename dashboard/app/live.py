@@ -418,6 +418,20 @@ def _ad_totals(
     return out, table
 
 
+def meta_spend_only(blk: dict, reason: str) -> None:
+    """Rows from the spend-only fallback carry no purchase value: blank every
+    value, result and ROAS so nothing reads as a real zero."""
+    for w in ("today", "yesterday"):
+        d = blk.get(w)
+        if d:
+            d["perf_value"] = d["roas"] = d["results"] = None
+            for k in d["by_kind"].values():
+                k["value"] = None
+    for c in blk.get("campaigns") or []:
+        c["value"] = c["roas"] = c["results"] = None
+    blk["value_na"] = reason
+
+
 def google_not_serving(srv: dict | None, now: dt.datetime) -> str | None:
     """Why Google Ads is not running, when none of its enabled campaigns is
     serving (google_ads.serving), else None. The account budget in force
@@ -737,6 +751,8 @@ def build(inp: dict, cfg: dict, now: dt.datetime) -> dict:
     )
     if google_blk.get("alert"):
         notes.insert(0, google_blk["alert"])
+    if meta_rows and any(r.get("spend_only") for r in meta_rows):
+        meta_spend_only(meta_blk, "Meta's API failed the request for purchases, so only Meta spend could be read; it should be back on a later run")
 
     # -- returns cards (same definitions as the D-1 pulse) ------------------
     gmv_now = next(
@@ -807,7 +823,7 @@ def build(inp: dict, cfg: dict, now: dt.datetime) -> dict:
             m_t,
             m_y,
             "Meta-reported purchase value / sales-campaign spend",
-            meta_blk.get("na"),
+            meta_blk.get("na") or meta_blk.get("value_na"),
         ),
         (
             "google_roas",
@@ -1945,7 +1961,19 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
                 token, mcfg, yesterday, day, level="campaign", reach=False, patience="short"
             )
         except Exception as exc:
-            unavailable["meta"] = f"Meta API: {exc}"
+            # Meta keeps failing the full request: spend alone (no purchase
+            # actions) still gives Performance spend and Blended ROAS
+            try:
+                inp["meta_rows"] = meta.fetch_all(
+                    token, mcfg, yesterday, day, level="campaign", reach=False,
+                    patience="short", spend_only=True,
+                )
+                notes["meta_spend_only"] = (
+                    f"Meta purchases could not be read ({exc}); Meta spend is shown, "
+                    "Meta ROAS and purchase value are not"
+                )
+            except Exception as exc2:
+                unavailable["meta"] = f"Meta API: {exc} (spend alone also failed: {exc2})"
 
     gcfg = cfg["google_ads"]
     creds = {
