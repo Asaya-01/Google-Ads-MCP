@@ -1939,8 +1939,10 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
         unavailable["meta"] = "Meta system-user token not in Secret Manager"
     else:
         try:
+            # reach is not shown on Today: leaving it out makes the query
+            # lighter for Meta
             inp["meta_rows"] = meta.fetch_all(
-                token, mcfg, yesterday, day, level="campaign"
+                token, mcfg, yesterday, day, level="campaign", reach=False, patience="short"
             )
         except Exception as exc:
             unavailable["meta"] = f"Meta API: {exc}"
