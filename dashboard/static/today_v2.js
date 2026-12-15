@@ -11,7 +11,8 @@
 const TV2 = () => !!(state.features && state.features.today_fixes_v2);
 const TATC = () => !!(state.features && state.features.atc_drilldown);
 const liveQ = () => new URLSearchParams(location.hash.split("?")[1] || "");
-const liveSales = () => (TV2() && liveQ().get("sales") === "placed" ? "placed" : "total");
+// the "Order value placed" headline switch was removed (15 Dec 2026): Total sales only
+const liveSales = () => "total";
 function liveSetSales(v) {
   const q = liveQ();
   if (v === "placed") q.set("sales", "placed"); else q.delete("sales");
@@ -173,7 +174,6 @@ function liveGokwikV2(p, oldPanel) {
 }
 function liveBindV2(p) {
   document.getElementById("live-hview")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-h]"); if (b) { liveSetHview(b.dataset.h); destroyCharts(); R.live(p); } });
-  document.getElementById("live-sales")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-s]"); if (b) { liveSetSales(b.dataset.s); destroyCharts(); R.live(p); } });
   const btn = document.getElementById("gk-up"), inp = document.getElementById("gk-file");
   if (btn && inp) {
     btn.addEventListener("click", () => inp.click());
@@ -268,7 +268,7 @@ function liveHoursToday(p, t) {
     ${H("atc_to_ic", "ATC to IC %")}${H("cvr", "CVR % (on sessions)")}${H("perf_cvr", "CVR % (on perf)")}${H(null, "IC to orders %", "Orders ÷ GoKwik checkouts started.")}
     ${H("perf_spend", "Spends")}${H("blended_roas", "RoAS")}${H("cps", "CPS")}</tr></thead>
     <tbody>${body}</tbody></table></div>
-    <p class="legend-note">Today only. The rates (AOV, Sessions to ATC %, CVR %, RoAS and CPS, where lower is better) are coloured against the day's middle hour so far (hours with at least 200 sessions): green better, red worse; the hour under way is never coloured. ${spNote}${ph ? "" : " Perf. Sessions by hour: " + esc(v2.perf_hours_error || "not read yet (the next live run reads them)") + "."}${ph && ph.truncated ? " Perf. Sessions may be slightly low: the breakdown hit Shopify's row limit." : ""} Revenue follows the sales headline switch above; RoAS uses it.</p>`;
+    <p class="legend-note">Today only. The rates (AOV, Sessions to ATC %, CVR %, RoAS and CPS, where lower is better) are coloured against the day's middle hour so far (hours with at least 200 sessions): green better, red worse; the hour under way is never coloured. ${spNote}${ph ? "" : " Perf. Sessions by hour: " + esc(v2.perf_hours_error || "not read yet (the next live run reads them)") + "."}${ph && ph.truncated ? " Perf. Sessions may be slightly low: the breakdown hit Shopify's row limit." : ""}</p>`;
 }
 function liveHoursBlock(p, t, past, typ, cmpLabel) {
   const seg = `<div class="seg" id="live-hview" role="group" aria-label="Hour table">${[["today", "Today only"], ["cmp", `Against ${cmpLabel}`]].map(([k, l]) => `<button type="button" data-h="${k}" aria-pressed="${liveHview() === k}">${esc(l)}</button>`).join("")}</div>`;
