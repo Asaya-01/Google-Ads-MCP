@@ -29,7 +29,7 @@ import statistics
 import sys
 from zoneinfo import ZoneInfo
 
-from . import alerts, bq, features, google_ads, meta, rules, secrets, settings
+from . import alerts, bq, features, google_ads, meta, rules, secrets, settings, sheets
 from .shopify import Shopify
 from .store import default_store
 
@@ -1855,6 +1855,18 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
     plan_days = store.get_json("pages/plan_days.json") or {}
     inp["spend_targets"] = spend_targets(plan_days, (ms.get("reddit") or {}).get("targets") or {})
     inp["plan_actuals"] = plan_days.get("actuals") or {}
+    # the team types a day's actuals in channel by channel through the next
+    # morning (CRM and affiliates often last): read them again on every run,
+    # so a late entry or a correction reaches Today within 15 minutes instead
+    # of waiting for the refresh's next sheet read
+    try:
+        _, fresh, why = sheets.load_plan_all(cfg)
+    except Exception as exc:  # never fail the live run over the sheet
+        fresh, why = {}, f"{type(exc).__name__}: {exc}"
+    if fresh:
+        inp["plan_actuals"] = {**inp["plan_actuals"], **fresh}
+    if why:
+        notes["plan_actuals"] = f"Media-plan actuals could not be read again ({why}); using the refresh's copy"
     inp["phases_eff"] = {
         d: p
         for d, p in zip(days.get("dates", []), days.get("phase_eff", []))
