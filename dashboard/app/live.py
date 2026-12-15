@@ -1936,7 +1936,10 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
             notes["channels"] = f"App orders by hour not updated: {type(exc).__name__}: {exc}"
         try:  # past days for "compare with a past day"; never stops the live page
             history(cfg, store, shop, now, inp["base"], inp["phases"], snaps, notes,
-                    inp.get("plan_actuals"), store.get_json("cache/live/spend_snaps.json") or {}, chans)
+                    inp.get("plan_actuals"),
+                    same_time_spend(store.get_json(ADS_HOURS_PATH) or {}, inp.get("plan_actuals"),
+                                    store.get_json("cache/live/spend_snaps.json") or {}),
+                    chans)
         except Exception as exc:
             notes["history"] = f"Past days for comparison not updated: {exc}"
     except Exception as exc:
@@ -2028,7 +2031,90 @@ def collect(cfg: dict, store, now: dt.datetime) -> dict:
         else:
             ah["errors"]["google"] = "Google Ads credentials not in Secret Manager"
         inp["v2"]["ads_hourly"] = ah
+    # past days' spend by hour (final), for comparing with a picked day at
+    # the same time of day; never stops the live page
+    if token and all(creds.values()):
+        try:
+            update_past_ads_hours(store, cfg, now, token, creds, set(inp.get("google_aware_ids") or []), notes)
+        except Exception as exc:
+            notes["ads_hours_past"] = f"Past days' spend by hour not updated: {type(exc).__name__}: {exc}"
     return inp
+
+
+# the media plan's channel blocks that are neither Meta nor Google: their
+# actual spend for a past day is spread over its hours by the clock
+OTHER_SPEND_BLOCKS = ("reddit", "crm_flow", "crm_broadcast", "affiliate")
+ADS_HOURS_PATH = "cache/live/ads_hours_past.json"
+
+
+def perf_by_hour(rows: list[dict] | None, scfg: dict, aware: set) -> list[float]:
+    """Sales-campaign spend per hour (awareness and Reach left out), as the
+    Performance spend card counts it."""
+    out = [0.0] * 24
+    for r in rows or []:
+        if _kind(r.get("campaign_name") or "", r.get("campaign_id"), scfg, aware) == "perf" and 0 <= r["hour"] <= 23:
+            out[r["hour"]] += r["spend"]
+    return [round(x, 2) for x in out]
+
+
+def update_past_ads_hours(
+    store, cfg: dict, now: dt.datetime, token: str, creds: dict, aware: set, notes: dict
+) -> dict:
+    """Meta and Google sales-campaign spend per hour of past days, from the
+    platforms' own hourly reports once the day is over (final numbers).
+    Yesterday is read again once after 09:00, when both have settled; older
+    days are filled a few per run, newest first, back `spend_rebuild_days`."""
+    lcfg = cfg["live"]["history"]
+    cache = store.get_json(ADS_HOURS_PATH) or {}
+    today = now.date()
+    y = (today - dt.timedelta(days=1)).isoformat()
+    todo = []
+    c = cache.get(y)
+    if not c or (now.hour >= 9 and c.get("at", "") < f"{today.isoformat()}T09:00"):
+        todo.append(y)
+    for k in range(2, lcfg.get("spend_rebuild_days", 60) + 1):
+        d = (today - dt.timedelta(days=k)).isoformat()
+        if d not in cache:
+            todo.append(d)
+    scfg = cfg["sessions"]
+    done = 0
+    for d in todo[: lcfg.get("spend_rebuild_per_run", 3)]:
+        try:
+            m = perf_by_hour(meta.fetch_hourly(token, cfg["meta"], d), scfg, set())
+            g = perf_by_hour(google_ads.fetch_hourly(cfg["google_ads"], creds, d), scfg, aware)
+        except Exception as exc:
+            notes["ads_hours_past"] = f"Past days' spend by hour not updated ({d}): {exc}"
+            break
+        cache[d] = {"meta": m, "google": g, "at": now.isoformat(timespec="minutes")}
+        done += 1
+    if done:
+        keep = sorted(cache)[-(lcfg.get("spend_rebuild_days", 60) + 1):]
+        store.put_json(ADS_HOURS_PATH, {d: cache[d] for d in keep})
+    return cache
+
+
+def same_time_spend(ads_hours: dict, plan_actuals: dict | None, snaps: dict) -> dict:
+    """{date: [[hour, Performance spend so far], ...]} for comparing today
+    with a past day at the same time of day. A day the team has filled in the
+    media plan is rebuilt from Meta's and Google's final hourly spend (sales
+    campaigns) plus its actual Reddit, CRM and affiliate spend spread by the
+    clock, every quarter hour; other days keep what the live tab saved on
+    the day, which is wrong when a platform was reporting late or failing
+    (14 Dec 2026: Meta's API failed all day)."""
+    out = dict(snaps or {})
+    for d, c in (ads_hours or {}).items():
+        if not plan_actual_day(plan_actuals, d):
+            continue
+        blocks = (plan_actuals or {}).get(d) or {}
+        other = sum(((blocks.get(k) or [0])[0] or 0) for k in OTHER_SPEND_BLOCKS)
+        hourly = [c["meta"][h] + c["google"][h] + other / 24 for h in range(24)]
+        pts, run = [], 0.0
+        for h in range(24):
+            for q in (0.25, 0.5, 0.75, 1.0):
+                pts.append([round(h + q, 2), round(run + hourly[h] * q, 2)])
+            run += hourly[h]
+        out[d] = pts
+    return out
 
 
 def save_spend_snapshot(store, cfg: dict, now: dt.datetime, page: dict) -> None:

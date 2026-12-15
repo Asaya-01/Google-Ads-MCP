@@ -991,7 +991,10 @@
       "_about": "Today can be compared with any past day (a previous offer, a matching BAU day): hourly Orders, Total sales, sessions and add-to-carts for the last `days` days are kept in cache/live/history.json and published as pages/live_history.json. Missing days are filled `chunk_days` at a time (one Shopify query each for sales and sessions), at most `chunks_per_run` chunks per live run, newest first: 14 x 31 days covers the whole year in the first run. Perf sessions so far are kept for the same number of days.",
       "days": 400,
       "chunk_days": 31,
-      "chunks_per_run": 14
+      "chunks_per_run": 14,
+      "spend_rebuild_days": 60,
+      "spend_rebuild_per_run": 3,
+      "_spend_rebuild": "Comparing today with a picked day at the same time of day needs that day's Performance spend so far. Days filled in the media plan are rebuilt from Meta's and Google's final hourly spend (read a few days per live run, back `spend_rebuild_days`) plus the sheet's actual Reddit, CRM and affiliate spend spread by the clock; other days use the spend the live tab saved on the day."
     },
     "typical_weeks": 8,
     "typical_days": 4,

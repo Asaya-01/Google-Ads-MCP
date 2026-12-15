@@ -781,3 +781,29 @@ def test_meta_spend_alone_still_gives_spend_but_no_meta_roas():
     cards = {c["key"]: c for c in page["cards"]}
     assert cards["meta_roas"]["value"] is None
     assert "only Meta spend" in cards["meta_roas"]["na"]
+
+
+def test_a_past_day_is_rebuilt_from_final_hourly_spend(tmp_path, monkeypatch):
+    from app.store import LocalStore
+
+    store = LocalStore(str(tmp_path))
+    now = dt.datetime(2026, 12, 15, 14, 0, tzinfo=IST)
+    hour = lambda name, h, s: {"campaign_name": name, "campaign_id": "1", "hour": h, "spend": s}  # noqa: E731
+    monkeypatch.setattr(live.meta, "fetch_hourly", lambda t, c, d: [
+        hour("WOA_Sales_BOF", h, 10000) for h in range(24)] + [hour("WOA_Awareness_TOF_Reach_UAS", 5, 999)])
+    monkeypatch.setattr(live.google_ads, "fetch_hourly", lambda c, cr, d: [hour("Brand Search", h, 3000) for h in range(24)])
+    notes = {}
+    cache = live.update_past_ads_hours(store, CFG, now, "tok", {"x": "y"}, set(), notes)
+    assert not notes
+    assert set(cache) == {"2026-12-14", "2026-12-13", "2026-12-12"}  # yesterday first, then a few older days
+    assert cache["2026-12-14"]["meta"][5] == 10000  # awareness left out
+    acts = {"2026-12-14": {"store": [397630, 651225], "meta": [262983, 0], "google": [77579, 0],
+                           "crm_flow": [18746, 0], "crm_broadcast": [16638, 0], "affiliate": [9600, 0], "reddit": [9621, 0]}}
+    bad = {"2026-12-14": [[14.0, 116000.0]]}  # saved on the day while Meta failed
+    out = live.same_time_spend(cache, acts, bad)
+    at14 = live.snap_at(out, "2026-12-14", 14.0)
+    other = 18746 + 16638 + 9600 + 9621
+    assert at14 == pytest.approx(14 * (13000 + other / 24), abs=1)
+    assert out["2026-12-14"][-1][1] == pytest.approx(24 * 13000 + other, abs=1)
+    # a day the team has not filled keeps what was saved on it
+    assert live.same_time_spend(cache, {}, bad)["2026-12-14"] == bad["2026-12-14"]
