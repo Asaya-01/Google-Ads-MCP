@@ -408,3 +408,54 @@ def test_a_fragrance_is_found_as_variant_rows(variant_tools):
     assert single["units"] == 26 and pack["units"] == 4 and pack["pieces"] == 8
     assert single["skus"] == "8906161981580" and out["n_days"] == 2
     assert out["total_all_rows"]["units"] == 30
+
+
+# ----------------------------------------------------------- screenshots
+
+PNG_1PX = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def test_clean_images_accepts_screenshots_and_rejects_the_rest():
+    assert ask.clean_images(None) == []
+    blocks = ask.clean_images([{"media_type": "image/png", "data": PNG_1PX}])
+    assert blocks == [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG_1PX}}]
+    bad = [
+        [{"media_type": "image/png", "data": PNG_1PX}] * (ask.MAX_IMAGES + 1),
+        [{"media_type": "application/pdf", "data": PNG_1PX}],
+        [{"media_type": "image/png", "data": "not base64!"}],
+        [{"media_type": "image/png", "data": ""}],
+        ["x"],
+        "x",
+    ]
+    for images in bad:
+        with pytest.raises(ValueError):
+            ask.clean_images(images)
+    import base64
+
+    big = base64.b64encode(b"\0" * (ask.MAX_IMAGE_BYTES + 1)).decode()
+    with pytest.raises(ValueError, match="too large"):
+        ask.clean_images([{"media_type": "image/jpeg", "data": big}])
+
+
+def test_screenshot_goes_before_the_question(store):
+    client = FakeClient([FakeStream(_msg("end_turn", [NS(type="text", text="ok")]), ["ok"])])
+    images = [{"media_type": "image/png", "data": PNG_1PX}]
+    events = list(ask.answer("why 2.19x?", [], None, ask.config(), store, client=client, images=images))
+    assert events[-1]["t"] == "done"
+    content = client.calls[0]["messages"][-1]["content"]
+    assert content[0]["type"] == "image" and content[0]["source"]["data"] == PNG_1PX
+    assert content[1]["type"] == "text" and "attached 1 image" in content[1]["text"]
+    assert content[1]["text"].endswith("Question: why 2.19x?")
+
+
+def test_screenshot_alone_is_a_question_and_bad_images_stop_early(store):
+    client = FakeClient([FakeStream(_msg("end_turn", [NS(type="text", text="ok")]), ["ok"])])
+    images = [{"media_type": "image/png", "data": PNG_1PX}]
+    events = list(ask.answer("  ", [], None, ask.config(), store, client=client, images=images))
+    assert events[-1]["t"] == "done"
+    assert ask.IMAGE_ONLY_QUESTION in client.calls[0]["messages"][-1]["content"][1]["text"]
+    client = FakeClient([])
+    events = list(ask.answer("q", [], None, ask.config(), store, client=client, images=[{"media_type": "text/plain", "data": "eA=="}]))
+    assert events == [{"t": "error", "text": "Only PNG, JPEG, WebP or GIF images can be attached."}] and not client.calls

@@ -43,6 +43,18 @@ from .ask_data import (
 
 MAX_QUESTION = 2000
 MAX_HISTORY = 12  # earlier questions and answers kept for follow-ups
+# screenshots pasted or attached to a question (the browser downsizes them
+# first): at most MAX_IMAGES, each at most MAX_IMAGE_BYTES once decoded, so
+# the base64 stays under the API's 5 MB per image
+MAX_IMAGES = 4
+MAX_IMAGE_BYTES = 3_500_000
+IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+IMAGE_ONLY_QUESTION = "Explain what this screenshot shows. Check its numbers against the dashboard's data where that matters."
+IMAGE_NOTE = (
+    "The user attached {n} image{s} (usually a screenshot of this dashboard, a sheet or an ad platform). "
+    "Read what is in {it}, and check any number that matters against the dashboard's data with the tools; "
+    "if {it} and the data disagree, say so and say which you trust and why.\n\n"
+)
 MAX_ROWS = 60
 MAX_PER_DAY = 92
 
@@ -888,6 +900,36 @@ def _clean_history(history) -> list[dict]:
     return fixed
 
 
+def clean_images(images) -> list[dict]:
+    """The image blocks for the question, from [{media_type, data}, ...]
+    (base64). Raises ValueError with a message for the user when one is not
+    acceptable."""
+    import base64
+    import binascii
+
+    if not images:
+        return []
+    if not isinstance(images, list):
+        raise ValueError("The attached images could not be read.")
+    if len(images) > MAX_IMAGES:
+        raise ValueError(f"Attach at most {MAX_IMAGES} images to one question.")
+    out = []
+    for im in images:
+        if not isinstance(im, dict):
+            raise ValueError("The attached images could not be read.")
+        mt, data = im.get("media_type"), im.get("data")
+        if mt not in IMAGE_TYPES or not isinstance(data, str) or not data:
+            raise ValueError("Only PNG, JPEG, WebP or GIF images can be attached.")
+        try:
+            size = len(base64.b64decode(data, validate=True))
+        except (binascii.Error, ValueError):
+            raise ValueError("An attached image could not be read. Try attaching it again.")
+        if size > MAX_IMAGE_BYTES:
+            raise ValueError("An attached image is too large. Crop it or attach a smaller screenshot.")
+        out.append({"type": "image", "source": {"type": "base64", "media_type": mt, "data": data}})
+    return out
+
+
 def _echo(content: list) -> tuple[list, list]:
     """The assistant turn to send back, and the tool calls to run. After a
     fallback, thinking and tool calls from before the switch are left out (they
@@ -907,9 +949,18 @@ def _echo(content: list) -> tuple[list, list]:
     return echo, calls
 
 
-def answer(question: str, history, view: dict | None, cfg: dict, store, client=None, voice: bool = False):
+def answer(
+    question: str, history, view: dict | None, cfg: dict, store, client=None, voice: bool = False, images=None
+):
     """Yields the events described at the top of this module."""
     question = (question or "").strip()
+    try:
+        image_blocks = clean_images(images)
+    except ValueError as exc:
+        yield {"t": "error", "text": str(exc)}
+        return
+    if not question and image_blocks:
+        question = IMAGE_ONLY_QUESTION
     if not question:
         yield {"t": "error", "text": "Type a question first."}
         return
@@ -929,8 +980,12 @@ def answer(question: str, history, view: dict | None, cfg: dict, store, client=N
         client = anthropic.Anthropic(api_key=key, timeout=600, max_retries=2)
 
     tools = Tools(Pages(store))
+    n = len(image_blocks)
+    note = IMAGE_NOTE.format(n=n, s="" if n == 1 else "s", it="it" if n == 1 else "them") if n else ""
+    text = f"{_context_text(view)}\n\n{VOICE_NOTE if voice else ''}{note}Question: {question}"
+    # images first, then the text that refers to them
     messages = _clean_history(history) + [
-        {"role": "user", "content": f"{_context_text(view)}\n\n{VOICE_NOTE if voice else ''}Question: {question}"}
+        {"role": "user", "content": [*image_blocks, {"type": "text", "text": text}] if n else text}
     ]
     system = [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}]
     fallback = False

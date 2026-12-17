@@ -435,6 +435,7 @@ async def ask_claude(request: Request, user: str = Depends(current_user)):
                 cfg,
                 store(),
                 voice=bool(body.get("voice")),
+                images=body.get("images"),
             ):
                 yield f"data: {json.dumps(ev, default=str)}\n\n"
         except Exception as exc:  # report, never hang the browser
