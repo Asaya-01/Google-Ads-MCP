@@ -84,6 +84,22 @@
 .ask-mic.wait { opacity: 0.6; cursor: progress; }
 .ask-mic svg { pointer-events: none; }
 .ask-note.warn { color: var(--bad); }
+.ask-attach { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.ask-attach svg { width: 19px; height: 19px; pointer-events: none; }
+.ask-attach:hover { color: var(--accent); border-color: var(--accent); }
+.ask-pending { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ask-pending[hidden] { display: none; }
+.ask-thumb { position: relative; width: 64px; height: 64px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.ask-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ask-thumb button { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border: 0; border-radius: 50%; padding: 0;
+  background: color-mix(in srgb, var(--ink) 75%, transparent); color: var(--surface); font: 600 14px/22px var(--font-body); cursor: pointer; }
+.ask-pics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ask-pics:last-child { margin-bottom: 0; }
+.ask-pics img { max-width: 120px; max-height: 120px; border-radius: 6px; display: block; border: 1px solid var(--line); background: var(--surface); }
+.ask-drop { position: absolute; inset: 8px; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--accent); font: 600 14px/1.3 var(--font-body); pointer-events: none; z-index: 2; }
+.ask-drop[hidden] { display: none; }
 .ask-send { border: 0; border-radius: 10px; background: var(--accent); color: var(--surface); font: 600 13px/1 var(--font-body); padding: 0 14px; height: 42px; cursor: pointer; }
 .ask-send:disabled { opacity: 0.45; cursor: default; }
 .ask-send.stop { background: var(--ink-2); }

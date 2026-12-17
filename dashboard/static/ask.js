@@ -5,7 +5,7 @@
    server-sent events; the conversation stays for the browser session.
    Inlined after range_d1.js, inside the dashboard closure. */
 
-const ASK = { open: false, busy: false, ctrl: null, log: [], el: null };
+const ASK = { open: false, busy: false, ctrl: null, log: [], el: null, pending: [] };
 const ASK_STORE = "asaya-ask-log";
 const ASK_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9L12 2.5zM18.5 15l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6z"/></svg>';
 
@@ -93,7 +93,12 @@ function askLoad() {
 }
 
 function askMsgHtml(m) {
-  if (m.role === "user") return `<div class="ask-msg user">${esc(m.text)}</div>`;
+  if (m.role === "user") {
+    const pics = m.thumbs && m.thumbs.length
+      ? `<div class="ask-pics">${m.thumbs.map((t) => `<img src="${esc(t)}" alt="Attached screenshot">`).join("")}</div>` : "";
+    const words = m.shown != null ? m.shown : m.text;
+    return `<div class="ask-msg user">${pics}${words ? esc(words) : ""}</div>`;
+  }
   const steps = m.steps && m.steps.length
     ? `<details class="ask-steps"${m.live ? " open" : ""}><summary>${m.live ? "Working" : `Checked ${m.steps.length} thing${m.steps.length === 1 ? "" : "s"} in the data`}</summary><ol>${m.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>` : "";
   const working = m.live ? `<div class="ask-working"><span class="ask-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(m.status || "Reading the dashboard data…")}</span></div>` : "";
@@ -128,20 +133,27 @@ function askToggle(open) {
 
 async function askSend(q, voice) {
   q = (q || "").trim();
-  if (!q || ASK.busy) return;
+  const pics = ASK.pending.slice();
+  if ((!q && !pics.length) || ASK.busy) return;
   if (embedded) {
     ASK.log.push({ role: "user", text: q }, { role: "assistant", text: "", error: "Ask Claude works on the live dashboard only; this offline preview has no connection to it." });
     return askRender();
   }
   const history = ASK.log.filter((m) => m.text && !m.error).map((m) => ({ role: m.role, text: m.text }));
   const bot = { role: "assistant", text: "", steps: [], live: true, status: "" };
-  ASK.log.push({ role: "user", text: q }, bot);
+  // the screenshots themselves go with this question only; later questions
+  // see a note that they were attached
+  const n = pics.length;
+  const user = { role: "user", text: n ? `${q || "What does this show?"} [${n} screenshot${n === 1 ? "" : "s"} attached]` : q };
+  if (n) { user.shown = q; user.thumbs = pics.map((p) => p.thumb); }
+  ASK.log.push(user, bot);
+  ASK.pending = []; askPicsRender();
   ASK.busy = true; ASK.ctrl = new AbortController();
   askRender();
   let pending = "";
   const repaint = () => { askRender(); };
   try {
-    const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history, view: askContext(), voice: !!voice }), signal: ASK.ctrl.signal, credentials: "same-origin" });
+    const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history, view: askContext(), voice: !!voice, images: pics.map((p) => ({ media_type: p.media_type, data: p.data })) }), signal: ASK.ctrl.signal, credentials: "same-origin" });
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       throw new Error(r.status === 401 ? "Your session has ended. Reload the page and sign in again." : j.detail || `The assistant is not available (${r.status}).`);
@@ -334,6 +346,60 @@ function askMicSetup(el, ta, grow) {
   paint();
 }
 
+// ------------------------------------------------------------------ screenshots
+/* Paste (Ctrl/Cmd+V), drop or attach up to 4 images. Each is shrunk in the
+   browser (long side at most 1568px, the size Claude reads at full detail)
+   before it is sent, so phone screenshots stay small. Only a small preview
+   is kept in this tab's chat history; the image itself is not stored. */
+const ASK_MAX_PICS = 4;
+const ASK_CLIP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>';
+
+function askLoadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That file could not be read as an image.")); };
+    img.src = url;
+  });
+}
+function askDraw(img, side, type, quality) {
+  const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext("2d");
+  if (type === "image/jpeg") { g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); } // no black behind transparent parts
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL(type, quality);
+}
+async function askAddFiles(files) {
+  const imgs = [...files].filter((f) => f && /^image\//.test(f.type));
+  if (!imgs.length) return false;
+  let msg = "";
+  for (const f of imgs) {
+    if (ASK.pending.length >= ASK_MAX_PICS) { msg = `Up to ${ASK_MAX_PICS} screenshots per question.`; break; }
+    try {
+      const img = await askLoadImage(f);
+      let url = askDraw(img, 1568, "image/png");
+      if (url.length > 2_000_000) url = askDraw(img, 1568, "image/jpeg", 0.85); // big photos: JPEG
+      const [head, data] = url.split(",");
+      ASK.pending.push({ media_type: head.slice(5, head.indexOf(";")), data, thumb: askDraw(img, 240, "image/jpeg", 0.7) });
+    } catch (e) { msg = e.message || "That image could not be added."; }
+  }
+  askPicsRender(msg);
+  return true;
+}
+function askPicsRender(msg) {
+  if (!ASK.el) return;
+  const box = ASK.el.querySelector(".ask-pending");
+  box.hidden = !ASK.pending.length;
+  box.innerHTML = ASK.pending.map((p, i) => `<span class="ask-thumb"><img src="${p.thumb}" alt="Screenshot ${i + 1}"><button type="button" data-rm="${i}" aria-label="Remove screenshot ${i + 1}">×</button></span>`).join("");
+  const note = ASK.el.querySelector(".ask-note");
+  note.classList.toggle("warn", !!msg);
+  note.textContent = msg || (ASK.pending.length ? "Add a question about the screenshot, or just press Ask." : ASK_NOTE);
+}
+
+const ASK_NOTE = "Uses the tab, dates and view you're on. Paste or attach a screenshot, or click the mic to talk.";
+
 function askMount() {
   if (ASK.el) return;
   askLoad();
@@ -347,8 +413,10 @@ function askMount() {
       <button type="button" class="ask-iconbtn x" data-act="close" aria-label="Close">×</button></div>
     <div class="ask-ctx"></div>
     <div class="ask-log" aria-live="polite"></div>
-    <div class="ask-foot"><form class="ask-form"><textarea rows="1" placeholder="Ask about any number on the dashboard…" aria-label="Your question" maxlength="2000"></textarea><button type="button" class="ask-mic" aria-pressed="false">${ASK_MIC_ICON}</button><button type="submit" class="ask-send">Ask</button></form>
-      <p class="ask-note">Uses the tab, dates and view you're on. Enter to send, or click the mic to talk.</p></div>`;
+    <div class="ask-foot"><form class="ask-form"><textarea rows="1" placeholder="Ask about any number on the dashboard…" aria-label="Your question" maxlength="2000"></textarea><button type="button" class="ask-attach" title="Attach a screenshot" aria-label="Attach a screenshot">${ASK_CLIP_ICON}</button><input type="file" class="ask-file" accept="image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif" multiple hidden><button type="button" class="ask-mic" aria-pressed="false">${ASK_MIC_ICON}</button><button type="submit" class="ask-send">Ask</button></form>
+      <div class="ask-pending" hidden></div>
+      <p class="ask-note">${ASK_NOTE}</p></div>
+    <div class="ask-drop" hidden>Drop the screenshot to attach it</div>`;
   // docked in the header (never over the page's tables); the panel opens as a side panel
   const slot = document.getElementById("ask-slot");
   if (slot) { fab.classList.add("docked"); slot.append(fab); document.body.append(el); } else document.body.append(fab, el);
@@ -358,6 +426,23 @@ function askMount() {
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px"; };
   ta.addEventListener("input", () => { grow(); if (!ta.value.trim()) ASK.voice = false; });
   askMicSetup(el, ta, grow);
+  // screenshots: attach button, paste, drag and drop
+  const file = el.querySelector(".ask-file"), attach = el.querySelector(".ask-attach");
+  if (embedded) attach.hidden = true;
+  attach.addEventListener("click", () => file.click());
+  file.addEventListener("change", () => { askAddFiles(file.files); file.value = ""; });
+  el.addEventListener("paste", (ev) => {
+    if (embedded) return;
+    const files = [...(ev.clipboardData ? ev.clipboardData.items : [])].filter((i) => i.kind === "file" && /^image\//.test(i.type)).map((i) => i.getAsFile());
+    if (files.length) { ev.preventDefault(); askAddFiles(files); }
+  });
+  const drop = el.querySelector(".ask-drop");
+  let depth = 0;
+  const hasFiles = (ev) => ev.dataTransfer && [...ev.dataTransfer.types].includes("Files");
+  el.addEventListener("dragenter", (ev) => { if (embedded || !hasFiles(ev)) return; ev.preventDefault(); depth++; drop.hidden = false; });
+  el.addEventListener("dragover", (ev) => { if (!embedded && hasFiles(ev)) ev.preventDefault(); });
+  el.addEventListener("dragleave", () => { if (depth && --depth === 0) drop.hidden = true; });
+  el.addEventListener("drop", (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); depth = 0; drop.hidden = true; askAddFiles(ev.dataTransfer.files); });
   ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); el.querySelector("form").requestSubmit(); } });
   el.querySelector("form").addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -368,8 +453,9 @@ function askMount() {
   el.addEventListener("click", (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
-    if (b.dataset.act === "close") askToggle(false);
-    else if (b.dataset.act === "new") { if (ASK.ctrl) ASK.ctrl.abort(); ASK.log = []; askSave(); askRender(); ta.focus(); }
+    if (b.dataset.rm != null) { ASK.pending.splice(+b.dataset.rm, 1); askPicsRender(); ta.focus(); }
+    else if (b.dataset.act === "close") askToggle(false);
+    else if (b.dataset.act === "new") { if (ASK.ctrl) ASK.ctrl.abort(); ASK.log = []; ASK.pending = []; askPicsRender(); askSave(); askRender(); ta.focus(); }
     else if (b.dataset.q) askSend(b.dataset.q);
   });
   el.addEventListener("keydown", (ev) => {
