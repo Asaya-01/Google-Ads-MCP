@@ -102,7 +102,7 @@ function rgUseMode(m) {
    (mobile_app_ios / mobile_app_android); Web = every other order. Never added
    together or mixed: a number with no split for the view shows the reason. */
 const RG_CHANNELS = [["all", "All", "App and web together, as Shopify's reports show the store"], ["web", "Web", "Orders placed on the website only"], ["app", "App", "Orders placed in the app (iOS and Android)"], ["app_ios", "iOS app", "App orders on iPhone"], ["app_android", "Android app", "App orders on Android"]];
-const rgChannelSeg = () => `<div class="seg rg-ch" id="rg-channel" role="group" aria-label="Sales channel" title="Which orders the store numbers count. Shopify records no app sessions and spend is not split by channel, so App views show orders, sales, AOV and customers; the Web view leaves out spend and ROAS.">${RG_CHANNELS.map(([k, l, t]) => `<button type="button" data-ch="${k}" title="${esc(t)}" aria-pressed="${RG.channel === k}">${esc(l)}</button>`).join("")}</div>`;
+const rgChannelSeg = () => RG.tab === "creative" ? "" : `<div class="seg rg-ch" id="rg-channel" role="group" aria-label="Sales channel" title="Which orders the store numbers count. Shopify records no app sessions and spend is not split by channel, so App views show orders, sales, AOV and customers; the Web view leaves out spend and ROAS.">${RG_CHANNELS.map(([k, l, t]) => `<button type="button" data-ch="${k}" title="${esc(t)}" aria-pressed="${RG.channel === k}">${esc(l)}</button>`).join("")}</div>`;
 function rgSetChannel(ch) {
   if (ch === RG.channel || !RG_CHANNELS.some(([k]) => k === ch)) return;
   RG.channel = ch; rgSave();

@@ -172,6 +172,21 @@ def index():
     )
 
 
+def visible_tabs() -> list[dict]:
+    """The enabled tabs, less any behind a feature flag that is off
+    (config.json tabs[].feature, e.g. Creative)."""
+    from . import features
+
+    tabs = settings.enabled_tabs()
+    if not any(t.get("feature") for t in tabs):
+        return tabs
+    try:
+        on = features.flags(store())
+    except Exception:  # no store: flagged tabs stay hidden
+        on = {}
+    return [t for t in tabs if not t.get("feature") or on.get(t["feature"])]
+
+
 @app.get("/api/config")
 def public_config():
     """What the page needs before sign-in: the OAuth client ID and tab list."""
@@ -183,7 +198,7 @@ def public_config():
         "dev_mode": bool(dev_user()),
         "tabs": [
             {"id": t["id"], "label": t["label"], "report": bool(t.get("report"))}
-            for t in settings.enabled_tabs()
+            for t in visible_tabs()
         ],
         "display": settings.config().get("display", {}),
         "product_map": settings.config().get("product_map", {}).get("products", []),
@@ -706,9 +721,105 @@ def pnl_rebuild(user: str = Depends(current_user)):
     return {"months": page["months"], "built_at": page["built_at"]}
 
 
+_creative_cache: dict = {"at": 0.0, "page": None}
+CREATIVE_TTL = 300
+
+
+def creative_page() -> dict | None:
+    """pages/creative.json, kept in memory for five minutes."""
+    now = time.time()
+    if _creative_cache["page"] is None or now - _creative_cache["at"] > CREATIVE_TTL:
+        _creative_cache["page"] = store().get_json("pages/creative.json")
+        _creative_cache["at"] = now
+    return _creative_cache["page"]
+
+
+def _creative_on() -> None:
+    if "creative" not in {t["id"] for t in visible_tabs()}:
+        raise HTTPException(404, "The Creative tab is turned off")
+
+
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+@app.post("/api/creative/view")
+async def creative_view(request: Request, user: str = Depends(current_user)):
+    """The Creative Overview for picked days: quadrants, lines, format table
+    (app/creative/engine.py). Body: {cur_days, prev_days, group_by}."""
+    _creative_on()
+    from .creative import engine
+
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Expected JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    cur = [d for d in body.get("cur_days") or [] if isinstance(d, str) and _DAY.match(d)][:400]
+    prev = [d for d in body.get("prev_days") or [] if isinstance(d, str) and _DAY.match(d)][:400]
+    group_by = "ad" if body.get("group_by") == "ad" else "creative"
+    pg = creative_page()
+    if pg is None:
+        return Response(content='{"error": "The Creative data has not been built yet. Its job runs at 07:30 and 13:30 IST."}',
+                        status_code=503, media_type="application/json")
+    v = engine.view(pg, cur, prev, group_by)
+    v["formats"] = {a: engine.format_table(pg, v, a) for a in pg["accounts"]}
+    return JSONResponse(v)
+
+
+_THUMB_ID = re.compile(r"^\d{1,25}$")
+
+
+@app.get("/api/creative/thumb/{creative_id}")
+def creative_thumb(creative_id: str, user: str = Depends(current_user)):
+    """A creative's saved thumbnail (the Creative job saves them)."""
+    _creative_on()
+    if not _THUMB_ID.match(creative_id):
+        raise HTTPException(404, "No such thumbnail")
+    from .creative.job import get_bytes
+
+    data = get_bytes(store(), f"cache/creative/thumbs/{creative_id}.jpg")
+    if data is None:
+        raise HTTPException(404, "No such thumbnail")
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.api_route("/api/creative/reports", methods=["GET", "POST"])
+@app.api_route("/api/creative/reports/{rid}", methods=["PATCH", "DELETE"])
+async def creative_reports(request: Request, rid: str | None = None, user: str = Depends(current_user)):
+    """Custom Reports: GET lists, POST {name, settings} creates, PATCH
+    {name?, settings?, star?} changes, DELETE removes (app/creative/reports.py)."""
+    _creative_on()
+    from .creative import reports
+
+    try:
+        db = reports.backend(store())
+    except Exception as exc:
+        raise HTTPException(503, f"Saved reports are unavailable: {type(exc).__name__}")
+    if request.method == "GET":
+        return {"reports": reports.listing(db, user)}
+    if request.method == "DELETE":
+        db.delete(rid, user)
+        return {"ok": True}
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Expected JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    try:
+        if request.method == "POST":
+            return reports.create(db, user, body.get("name"), body.get("settings"))
+        return reports.update(db, user, rid, body)
+    except KeyError:
+        raise HTTPException(404, "No such report")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
 @app.get("/api/page/{tab}")
 def page(tab: str, user: str = Depends(current_user)):
-    if tab not in {t["id"] for t in settings.enabled_tabs()} | {
+    if tab not in {t["id"] for t in visible_tabs()} | {
         "live_history",
         "awareness_daily",
         "awareness_map",
@@ -730,6 +841,12 @@ def page(tab: str, user: str = Depends(current_user)):
         "live_history_v2",
     }:
         raise HTTPException(404, "No such tab")
+    if tab == "creative":  # the day rows stay on the server (/api/creative/view sums them)
+        pg = creative_page()
+        if pg is not None:
+            out = {k: v for k, v in pg.items() if k not in ("rows", "reach")}
+            out["job"] = store().get_json("status/creative.json")
+            return out
     payload = store().get_json(f"pages/{tab}.json")
     if tab == "cro":  # the Connect button must show before the first sync
         from .cooee import mcp as cooee_mcp

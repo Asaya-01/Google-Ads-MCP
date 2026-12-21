@@ -1,0 +1,86 @@
+{
+ "_note": "Synthetic: Meta ad objects with creative{...} (the four kinds seen in Phase 0: video, video in object_story_spec, partnership ad hidden by the privacy check, catalog with asset_feed_spec).",
+ "data": [
+  {
+   "id": "901",
+   "name": "Adv_UAS_CreatorOne_Gym_Video_UGC_011226",
+   "account_id": "666565859450360",
+   "campaign_id": "120200000000001",
+   "adset_id": "1",
+   "created_time": "2026-12-01T11:02:03+0530",
+   "effective_status": "ACTIVE",
+   "creative": {
+    "id": "7001",
+    "object_type": "VIDEO",
+    "video_id": "5550001",
+    "body": "Synthetic body",
+    "call_to_action_type": "SHOP_NOW",
+    "thumbnail_url": "https://example.invalid/t.jpg"
+   }
+  },
+  {
+   "id": "902",
+   "name": "MOF_UAS_CreatorOne_Gym_Video_UGC_011226",
+   "account_id": "666565859450360",
+   "campaign_id": "120200000000002",
+   "adset_id": "2",
+   "created_time": "2026-12-02T09:00:00+0530",
+   "effective_status": "ACTIVE",
+   "creative": {
+    "id": "7002",
+    "object_type": "VIDEO",
+    "object_story_spec": {
+     "page_id": "1",
+     "video_data": {
+      "video_id": "5550001",
+      "message": "Other copy",
+      "call_to_action": {
+       "type": "LEARN_MORE"
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "903",
+   "name": "ATCSkincare_UAS_CreatorTwo_Tamil_B/A_Collab_Video_UGC_051226",
+   "account_id": "1040064540569018",
+   "campaign_id": "120200000000003",
+   "adset_id": "3",
+   "created_time": "2026-12-05T09:00:00+0530",
+   "effective_status": "ACTIVE",
+   "creative": {
+    "id": "7003",
+    "object_type": "PRIVACY_CHECK_FAIL"
+   }
+  },
+  {
+   "id": "904",
+   "name": "Catalog_AllProducts",
+   "account_id": "666565859450360",
+   "campaign_id": "120200000000004",
+   "adset_id": "4",
+   "created_time": "2026-10-01T09:00:00+0530",
+   "effective_status": "ACTIVE",
+   "creative": {
+    "id": "7004",
+    "object_type": "SHARE",
+    "product_set_id": "880001",
+    "asset_feed_spec": {
+     "bodies": [
+      {
+       "text": "A"
+      },
+      {
+       "text": "B"
+      }
+     ],
+     "ad_formats": [
+      "CAROUSEL",
+      "COLLECTION"
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -8,6 +8,11 @@ feature is switched off in seconds without a deploy:
 
 A flag that is off leaves the page and the jobs exactly as they were.
 
+A service can also turn flags on for itself only with the FEATURES_ON
+environment variable (comma-separated), e.g. the Creative preview service
+sets FEATURES_ON=creative while the live service, on the same bucket, stays
+as it is.
+
 Admin is a field on the person's access-list document in Firestore
 (`dashboard_allowlist/<email>`: `role: "admin"`); no email is ever kept in the
 repository. Today only one action needs it: uploading the GoKwik checkout CSV.
@@ -52,6 +57,9 @@ def flags(store=None, fresh: bool = False) -> dict[str, bool]:
         out.update({k: bool(v) for k, v in over.items() if k in out})
     except Exception:  # never fail a page or a job over the override file
         pass
+    for k in (settings.env("FEATURES_ON") or "").split(","):
+        if k.strip() in out:
+            out[k.strip()] = True
     _cache.update(at=time.time(), flags=out)
     return dict(out)
 

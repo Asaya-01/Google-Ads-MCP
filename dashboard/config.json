@@ -934,6 +934,7 @@
     {"id": "overview",  "label": "Overview",  "phase": 1, "enabled": true},
     {"id": "funnel",    "label": "Funnel",    "phase": 1, "enabled": true},
     {"id": "marketing", "label": "Marketing", "phase": 1, "enabled": true},
+    {"id": "creative",  "label": "Creative",  "phase": 1, "enabled": true, "feature": "creative"},
     {"id": "products",  "label": "Products",  "phase": 1, "enabled": true},
     {"id": "retention", "label": "Retention", "phase": 1, "enabled": true},
     {"id": "cro",       "label": "CRO",       "phase": 1, "enabled": true},
@@ -973,7 +974,8 @@
   "features": {
     "_about": "Feature flags, all off until switched on. config/flags.json in the dashboard bucket overrides these at run time (app/features.py), so a feature goes off in seconds without a deploy. Off means the page and the jobs behave exactly as before.",
     "today_fixes_v2": false,
-    "atc_drilldown": false
+    "atc_drilldown": false,
+    "creative": false
   },
   "today_v2": {
     "_about": "Today tab fixes (flag today_fixes_v2). GoKwik: the card says when the last load landed; amber after amber_minutes, red after red_minutes. Uploaded CSVs (admin only) are shown for a day only when the automated BigQuery load has no rows for it, labelled as uploads.",
@@ -1351,6 +1353,73 @@
     "hero_skus": ["UAS", "ITB", "ASS"],
     "validation": {"conv_per_click": 1.2},
     "attribution_note": "Google Ads platform data · conversions = the purchase action only, by click (interaction) date · data-driven attribution"
+  },
+  "creative": {
+      "_about": "The Creative tab (branch dashboard-creative): creative-level Meta analytics from its own job (python -m app.creative.job), cached under cache/creative/ and built into pages/creative.json. It never reads or writes cache/meta/ or any page the other tabs use. Figures never go in this file or in git.",
+      "history_days": 90,
+      "backfill_days_per_run": 21,
+      "trailing_days": 7,
+      "breakdown_days": 30,
+      "breakdowns": {"age": ["age"], "gender": ["gender"], "placement": ["publisher_platform", "platform_position"], "device": ["impression_device"]},
+      "reach_windows": [7, 14, 30],
+      "thumbnail_px": 480,
+      "action_types": {
+        "_note": "First type present wins (Meta reports one number under several names). Purchases use meta.purchase_action_types; ATC uses the same order as the Marketing tab so the totals tie out.",
+        "atc": ["omni_add_to_cart", "add_to_cart", "offsite_conversion.fb_pixel_add_to_cart"],
+        "ic": ["omni_initiated_checkout", "initiate_checkout", "offsite_conversion.fb_pixel_initiate_checkout"],
+        "lpv": ["landing_page_view", "omni_landing_page_view"],
+        "link_clicks": ["link_click"],
+        "video_3s": ["video_view"]
+      },
+      "accounts": {
+        "act_666565859450360": {"role": "sales", "label": "Asaya Sales"},
+        "act_1040064540569018": {"role": "top_funnel", "label": "Asaya Top Funnel"}
+      },
+      "top_funnel_goals": [
+        {"goal": "atc", "label": "Add to cart", "tokens": ["ATC"], "result": "atc", "cost_label": "Cost per ATC"},
+        {"goal": "lpv", "label": "Landing page views", "tokens": ["LPV"], "result": "lpv", "cost_label": "Cost per LPV"},
+        {"goal": "thruplay", "label": "Video views", "tokens": ["VIDEOVIEWS", "VV", "THRUPLAY"], "result": "thruplays", "cost_label": "Cost per ThruPlay"}
+      ],
+      "benchmarks_roas": {"TOF": 1.0, "MOF": 2.7, "BOF": 3.5, "Catalog": 2.7},
+      "gates": {
+        "sales_spend_x_cpa": 2.0,
+        "sales_min_purchases": 3,
+        "tf_min_results": 20,
+        "tf_spend_x_cpr": 20.0,
+        "hard_rule_x": 3.0,
+        "learning_hours": 72,
+        "refresh_sales_share": 0.8,
+        "refresh_tf_share": 1.25
+      },
+      "tf_ceilings": {},
+      "fatigue": {"frequency": 2.5, "rate_drop": 0.2, "cost_rise": 0.25},
+      "max_discount": 0.45,
+      "names": {
+        "_note": "Ad-name vocabulary, matched as whole tokens (names split on _), in any position. SKU and sets come from meta_view.sku_codes, stage from taxonomy.meta_stage.",
+        "placement_prefixes": ["ADV", "ADVOPEN", "ADVSETS", "ADVSIGNALS", "ADVMYS", "ADVINT", "ADVANTAGE", "OPEN", "ATCSKINCARE", "ATCFITNESS", "VVSKINCARE", "MG", "BROAD", "ALLFUNNELS"],
+        "stage_tokens": ["TOF", "MOF", "BOF", "CATALOG", "CATALOGUE"],
+        "formats": {"VIDEO": "Video", "STATIC": "Static", "IMAGE": "Static", "CAROUSEL": "Carousel", "STORY": "Story", "REEL": "Video"},
+        "flags": {"UGC": "UGC", "COLLAB": "Collab"},
+        "languages": ["Tamil", "Hinglish", "English", "Kannada", "Hindi", "Telugu", "Malayalam", "Marathi", "Bengali", "Gujarati"],
+        "geos": {"TN": "Tamil Nadu", "MYSORE": "Mysore", "MBH": "MBH", "MAHARASHTRA": "Maharashtra", "KERALA": "Kerala"},
+        "offer_regex": "^(?:B|BUY)(\\d+)@(\\d+)$",
+        "ignore": ["OFFER", "NON-OFFER", "NONOFFER", "SALES", "WOA"],
+        "concepts": {
+          "ROLLONVSSPRAY": "Comparison", "VISUALHOOK": "Visual hook", "APPLICATION": "Application demo", "GREENSCREEN": "Green screen",
+          "CLINICALLYPROVEN": "Clinical proof", "PROBLEMSOLUTION": "Problem → solution", "B/A": "Before / after", "BEFOREAFTER": "Before / after",
+          "NYKAFINDS": "Nykaa finds", "FESTIVE": "Festive", "MULTIPLEBOTTLES": "Multiple bottles", "BENDANDSTRETCH": "Bend and stretch",
+          "GYM": "Gym", "CHAFTINGHAPPENS": "Chafing happens", "CHAFINGHAPPENS": "Chafing happens"
+        }
+      },
+      "competitors": [
+        {"brand": "Phitku", "page": "LetsPhitku", "page_id": "445632638643628"},
+        {"brand": "bebodywise", "page": "Be Bodywise", "page_id": "103328924814201"},
+        {"brand": "ghar", "page": "The Ghar Soaps", "page_id": "109942095098935"},
+        {"brand": "Chemist at Play", "page": "Chemist At Play", "page_id": "104769401793203"},
+        {"brand": "Hyphen", "page": "Lets Hyphen", "page_id": "107238405785525"},
+        {"brand": "Asaya", "page": "World of Asaya", "page_id": "100917882930246", "own": true}
+      ],
+      "ai": {"tagging_model": "claude-sonnet-5-5", "audit_model": "claude-opus-5-5", "monthly_cap_inr": 2500, "usd_inr": 88.0}
   },
   "taxonomy": {
     "_note": "How campaign and ad names map to funnel stage, product and Google campaign group. See app/taxonomy.py.",

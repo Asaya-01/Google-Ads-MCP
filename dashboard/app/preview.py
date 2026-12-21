@@ -55,8 +55,27 @@ def load_inputs(directory: str, d1: str, history_days: int) -> dict:
     return data
 
 
+def creative_views(page: dict) -> dict:
+    """The Creative tab's views for the preview (the live dashboard asks the
+    web service): the last 7, 14 and 30 days of the data, each against the
+    same number of days before, grouped by creative and by ad. Keys match
+    static/creative.js (group|cur days|prev days)."""
+    from .creative import engine
+
+    out = {}
+    dates = page.get("dates") or []
+    for n in (7, 14, 30):
+        cur = dates[-n:]
+        prev = dates[-2 * n:-n]
+        for group in ("creative", "ad"):
+            v = engine.view(page, cur, prev, group)
+            v["formats"] = {a: engine.format_table(page, v, a) for a in page["accounts"]}
+            out[f"{group}|{','.join(cur)}|{','.join(prev)}"] = v
+    return out
+
+
 def render(
-    pages: dict, status: dict, out: str, census: dict | None = None
+    pages: dict, status: dict, out: str, census: dict | None = None, extra: dict | None = None
 ) -> None:
     fragment = settings.app_fragment()
     payload = {
@@ -65,6 +84,7 @@ def render(
             "tabs": [
                 {"id": t["id"], "label": t["label"]}
                 for t in settings.enabled_tabs()
+                if not t.get("feature") or t["id"] in pages
             ],
         },
         "status": status,
@@ -72,6 +92,7 @@ def render(
     }
     if census is not None:
         payload["census"] = census
+    payload.update(extra or {})
     blob = json.dumps(payload, separators=(",", ":"), default=str).replace(
         "</", "<\\/"
     )
@@ -100,11 +121,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--live", help="a live page JSON file (app.live output) to embed"
     )
+    parser.add_argument(
+        "--creative",
+        help="a pages/creative.json (python -m app.creative.job --rebuild) to embed",
+    )
     args = parser.parse_args(argv)
     cfg = settings.config()
     data = load_inputs(args.inputs, args.d1, cfg["refresh"]["history_days"])
     pages, ctx = build_all(
-        data, cfg, [t["id"] for t in settings.enabled_tabs()]
+        data, cfg, [t["id"] for t in settings.enabled_tabs() if not t.get("feature")]
     )
     if "d1" in pages:
         pages["d1"]["commentary"] = data.get("commentary") or {
@@ -144,7 +169,12 @@ def main(argv: list[str] | None = None) -> int:
             "checks": census.get("checks", []),
             "stats": census.get("stats", {}),
         }
-    render(pages, status, args.out, census)
+    extra = {}
+    if args.creative:
+        cpage = json.loads(pathlib.Path(args.creative).read_text(encoding="utf-8"))
+        extra["creative_views"] = creative_views(cpage)
+        pages["creative"] = {k: v for k, v in cpage.items() if k not in ("rows", "reach")}
+    render(pages, status, args.out, census, extra)
     print(f"Wrote {args.out}")
     return 0
 

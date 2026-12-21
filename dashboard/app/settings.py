@@ -53,6 +53,8 @@ def app_fragment() -> str:
         ("/*__PROFITABILITY__*/", "profitability.js"),
         ("/*__TODAY_V2__*/", "today_v2.js"),
         ("/*__TODAY_CHANNEL__*/", "today_channel.js"),
+        ("/*__CREATIVE_CSS__*/", "creative.css"),
+        ("/*__CREATIVE__*/", "creative.js"),
         ("/*__ASK_CSS__*/", "ask.css"),
         ("/*__ASK__*/", "ask.js"),
         ("/*__MOBILE_CSS__*/", "mobile.css"),

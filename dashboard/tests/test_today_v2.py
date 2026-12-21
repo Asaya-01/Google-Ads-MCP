@@ -80,9 +80,9 @@ def test_collect_v2_reads_past_days_once_and_the_same_minutes_yesterday():
 
 def test_flags_default_off_and_the_bucket_overrides():
     st = MemStore()
-    assert features.flags(st, fresh=True) == {"today_fixes_v2": False, "atc_drilldown": False}
+    assert features.flags(st, fresh=True) == {"today_fixes_v2": False, "atc_drilldown": False, "creative": False}
     st.d[features.FLAGS_PATH] = {"today_fixes_v2": True, "unknown": True}
-    assert features.flags(st, fresh=True) == {"today_fixes_v2": True, "atc_drilldown": False}
+    assert features.flags(st, fresh=True) == {"today_fixes_v2": True, "atc_drilldown": False, "creative": False}
     features._cache.update(at=0.0, flags=None)
 
 

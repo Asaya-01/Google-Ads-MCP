@@ -1,0 +1,179 @@
+{
+ "_note": "Synthetic: Meta insights shape (level=ad, time_increment=1); ids, names and figures are made up.",
+ "data": [
+  {
+   "date_start": "2026-12-10",
+   "date_stop": "2026-12-10",
+   "account_id": "666565859450360",
+   "campaign_id": "120200000000001",
+   "campaign_name": "WOA_Conv_TOF_Sales_UAS",
+   "adset_id": "1202000000000019",
+   "adset_name": "AS1",
+   "ad_id": "901",
+   "ad_name": "Adv_UAS_CreatorOne_Gym_Video_UGC_011226",
+   "spend": "1234.50",
+   "impressions": "30000",
+   "reach": "15000",
+   "inline_link_clicks": "420",
+   "outbound_clicks": [
+    {
+     "action_type": "outbound_click",
+     "value": "420"
+    }
+   ],
+   "actions": [
+    {
+     "action_type": "omni_purchase",
+     "value": "5"
+    },
+    {
+     "action_type": "purchase",
+     "value": "5"
+    },
+    {
+     "action_type": "video_view",
+     "value": "9000"
+    },
+    {
+     "action_type": "link_click",
+     "value": "420"
+    }
+   ],
+   "action_values": [
+    {
+     "action_type": "omni_purchase",
+     "value": "4000"
+    }
+   ],
+   "video_play_actions": [
+    {
+     "action_type": "video_view",
+     "value": "45000"
+    }
+   ],
+   "video_thruplay_watched_actions": [
+    {
+     "action_type": "video_view",
+     "value": "1800"
+    }
+   ],
+   "video_avg_time_watched_actions": [
+    {
+     "action_type": "video_view",
+     "value": "6"
+    }
+   ],
+   "attribution_setting": "1d_view_7d_click_1d_ev"
+  },
+  {
+   "date_start": "2026-12-10",
+   "date_stop": "2026-12-10",
+   "account_id": "666565859450360",
+   "campaign_id": "120200000000002",
+   "campaign_name": "WOA_Conv_MOF_Sales",
+   "adset_id": "1202000000000029",
+   "adset_name": "AS1",
+   "ad_id": "902",
+   "ad_name": "MOF_UAS_CreatorOne_Gym_Video_UGC_011226",
+   "spend": "800.00",
+   "impressions": "12000",
+   "reach": "6000",
+   "inline_link_clicks": "200",
+   "outbound_clicks": [
+    {
+     "action_type": "outbound_click",
+     "value": "200"
+    }
+   ],
+   "actions": [
+    {
+     "action_type": "omni_purchase",
+     "value": "3"
+    },
+    {
+     "action_type": "purchase",
+     "value": "3"
+    },
+    {
+     "action_type": "video_view",
+     "value": "3600"
+    },
+    {
+     "action_type": "link_click",
+     "value": "200"
+    }
+   ],
+   "action_values": [
+    {
+     "action_type": "omni_purchase",
+     "value": "2900"
+    }
+   ],
+   "video_play_actions": [
+    {
+     "action_type": "video_view",
+     "value": "11000"
+    }
+   ],
+   "video_thruplay_watched_actions": [
+    {
+     "action_type": "video_view",
+     "value": "700"
+    }
+   ],
+   "video_avg_time_watched_actions": [
+    {
+     "action_type": "video_view",
+     "value": "6"
+    }
+   ],
+   "attribution_setting": "1d_view_7d_click_1d_ev"
+  },
+  {
+   "date_start": "2026-12-10",
+   "date_stop": "2026-12-10",
+   "account_id": "1040064540569018",
+   "campaign_id": "120200000000003",
+   "campaign_name": "WOA_ATC_Skincare_TN",
+   "adset_id": "1202000000000039",
+   "adset_name": "AS1",
+   "ad_id": "903",
+   "ad_name": "ATCSkincare_UAS_CreatorTwo_Tamil_B/A_Collab_Video_UGC_051226",
+   "spend": "500.00",
+   "impressions": "25000",
+   "reach": "12500",
+   "inline_link_clicks": "600",
+   "outbound_clicks": [
+    {
+     "action_type": "outbound_click",
+     "value": "600"
+    }
+   ],
+   "actions": [
+    {
+     "action_type": "omni_add_to_cart",
+     "value": "40"
+    },
+    {
+     "action_type": "add_to_cart",
+     "value": "40"
+    },
+    {
+     "action_type": "link_click",
+     "value": "600"
+    }
+   ],
+   "action_values": [],
+   "video_play_actions": [],
+   "video_thruplay_watched_actions": [],
+   "video_avg_time_watched_actions": [],
+   "attribution_setting": "1d_view_7d_click_1d_ev"
+  }
+ ],
+ "paging": {
+  "cursors": {
+   "before": "x",
+   "after": "y"
+  }
+ }
+}
