@@ -137,22 +137,51 @@ def pull_objects(store, token: str, cfg: dict, days: dict[str, list], latest: dt
     return objects
 
 
-def pull_thumbs(store, token: str, cfg: dict, objects: dict, log: list) -> set[str]:
+THUMB_MISSES = "cache/creative/thumbs_missing.json"
+THUMBS_PER_RUN = 600
+THUMB_RETRY_DAYS = 7
+
+
+def pull_thumbs(store, token: str, cfg: dict, objects: dict, log: list, days: dict | None = None) -> set[str]:
+    """Saves each creative's thumbnail once, the biggest spenders first.
+    Creatives Meta hides from the API (partnership / privacy-check ads) are
+    skipped; ones it refuses or has no image for are tried again weekly."""
     have = list_names(store, "cache/creative/thumbs/", ".jpg")
-    cids = sorted({(o.get("creative") or {}).get("id") for o in objects["ads"].values()} - {None} - have)
-    got = 0
+    misses = store.get_json(THUMB_MISSES) or {}
+    today = dt.datetime.now(IST).date()
+    spend: dict[str, float] = {}
+    by_ad = {a: (o.get("creative") or {}) for a, o in objects["ads"].items()}
+    for rows in (days or {}).values():
+        for r in rows:
+            cid = by_ad.get(r.get("ad_id"), {}).get("id")
+            if cid:
+                spend[cid] = spend.get(cid, 0) + (r.get("spend") or 0)
+    hidden = {c.get("id") for c in by_ad.values() if c.get("object_type") == "PRIVACY_CHECK_FAIL"}
+    recent_miss = {c for c, d in misses.items()
+                   if (today - dt.date.fromisoformat(d)).days < THUMB_RETRY_DAYS}
+    cids = {c.get("id") for c in by_ad.values()} - {None} - have - hidden - recent_miss
+    cids = sorted(cids, key=lambda c: (-spend.get(c, 0), c))[:THUMBS_PER_RUN]
+    got = failed = 0
     if cids:
-        urls = meta_pull.thumbnails(token, cfg, cids[:300])
+        urls, refused = meta_pull.thumbnails(token, cfg, cids)
+        for cid in refused:
+            misses[cid] = today.isoformat()
         for cid, url in urls.items():
             try:
                 r = requests.get(url, timeout=30)
-                if r.ok and r.content:
-                    put_bytes(store, THUMB.format(cid), r.content, r.headers.get("content-type", "image/jpeg"))
-                    have.add(cid)
-                    got += 1
             except requests.RequestException:
-                continue
-    log.append(f"thumbnails: {got} new, {len(have)} saved")
+                r = None
+            if r is not None and r.ok and r.content:
+                put_bytes(store, THUMB.format(cid), r.content, r.headers.get("content-type", "image/jpeg"))
+                have.add(cid)
+                misses.pop(cid, None)
+                got += 1
+            else:
+                misses[cid] = today.isoformat()
+                failed += 1
+        store.put_json(THUMB_MISSES, misses)
+    log.append(f"thumbnails: {got} new, {len(have)} saved, {len(hidden)} hidden by Meta, "
+               f"{len(misses)} without an image (tried again weekly), {failed} downloads failed")
     return have
 
 
@@ -224,7 +253,8 @@ def run(store=None, now: dt.datetime | None = None, only_rebuild: bool = False) 
             steps = [
                 ("insights", lambda: pull_insights(store, token, cfg, want, latest.isoformat(), log)),
                 ("objects", lambda: pull_objects(store, token, cfg, load_days(store, cfg, latest), latest, log)),
-                ("thumbnails", lambda: pull_thumbs(store, token, cfg, store.get_json(OBJECTS) or {"ads": {}}, log)),
+                ("thumbnails", lambda: pull_thumbs(store, token, cfg, store.get_json(OBJECTS) or {"ads": {}}, log,
+                                                    load_days(store, cfg, latest))),
                 ("reach", lambda: pull_reach(store, token, cfg, latest, log)),
                 ("breakdowns", lambda: pull_breakdowns(store, token, cfg, latest, log)),
             ]

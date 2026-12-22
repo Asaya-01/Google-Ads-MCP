@@ -149,30 +149,50 @@ def reach_by_ad(token: str, cfg: dict, account_id: str, since: str, until: str) 
     }
 
 
-def ads(token: str, cfg: dict, ad_ids: list[str]) -> dict[str, dict]:
-    """Ad objects with their creative, 50 at a time."""
+def multi_get(cfg: dict, ids: list[str], params: dict, token: str, size: int = 50) -> tuple[dict, list[str]]:
+    """({id: object}, [ids Meta refused]) for a ?ids= read. Meta fails the
+    whole request when one id is deleted or hidden from the token (e.g. a
+    partnership ad's creative), so a refused batch is split in halves until
+    the bad ids are found and left out. Temporary errors still raise."""
     out: dict[str, dict] = {}
+    refused: list[str] = []
+
+    def get(chunk: list[str]) -> None:
+        try:
+            body = meta._call(_base(cfg), {**params, "ids": ",".join(chunk), "access_token": token})
+        except meta.MetaError as exc:
+            if exc.transient:
+                raise
+            if len(chunk) == 1:
+                refused.append(chunk[0])
+                return
+            mid = len(chunk) // 2
+            get(chunk[:mid])
+            get(chunk[mid:])
+            return
+        for k, o in (body or {}).items():
+            if isinstance(o, dict):
+                out[k] = o
+
+    for i in range(0, len(ids), size):
+        get(ids[i : i + size])
+    return out, refused
+
+
+def ads(token: str, cfg: dict, ad_ids: list[str]) -> dict[str, dict]:
+    """Ad objects with their creative, 50 at a time (ids Meta refuses are left out)."""
     allowed = set(cfg["meta"]["accounts"])
-    for i in range(0, len(ad_ids), 50):
-        chunk = ad_ids[i : i + 50]
-        body = meta._call(_base(cfg), {"ids": ",".join(chunk), "fields": AD_FIELDS, "access_token": token})
-        for ad_id, o in (body or {}).items():
-            if not isinstance(o, dict) or f"act_{o.get('account_id')}" not in allowed:
-                continue
-            out[ad_id] = o
-    return out
+    got, _ = multi_get(cfg, ad_ids, {"fields": AD_FIELDS}, token)
+    return {k: o for k, o in got.items() if f"act_{o.get('account_id')}" in allowed}
 
 
-def thumbnails(token: str, cfg: dict, creative_ids: list[str]) -> dict[str, str]:
-    """A larger thumbnail URL per creative (the default is 64 px)."""
+def thumbnails(token: str, cfg: dict, creative_ids: list[str]) -> tuple[dict[str, str], list[str]]:
+    """({creative id: image URL}, [ids Meta refused]): a larger thumbnail
+    (the default is 64 px), or the full image for an image ad."""
     px = cfg["creative"].get("thumbnail_px", 480)
-    out: dict[str, str] = {}
-    for i in range(0, len(creative_ids), 50):
-        chunk = creative_ids[i : i + 50]
-        body = meta._call(_base(cfg), {"ids": ",".join(chunk), "fields": "thumbnail_url,image_url",
-                                       "thumbnail_width": px, "thumbnail_height": px, "access_token": token})
-        for cid, o in (body or {}).items():
-            if isinstance(o, dict) and (o.get("image_url") or o.get("thumbnail_url")):
-                out[cid] = o.get("image_url") or o.get("thumbnail_url")
-    return out
+    got, refused = multi_get(cfg, creative_ids, {"fields": "thumbnail_url,image_url",
+                                                 "thumbnail_width": px, "thumbnail_height": px}, token)
+    out = {cid: o.get("image_url") or o.get("thumbnail_url") for cid, o in got.items()
+           if o.get("image_url") or o.get("thumbnail_url")}
+    return out, refused + [c for c in creative_ids if c in got and c not in out]
 

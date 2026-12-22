@@ -312,3 +312,63 @@ def test_features_on_turns_a_flag_on_for_one_service(monkeypatch):
     monkeypatch.delenv("FEATURES_ON")
     assert features.flags(Empty(), fresh=True)["creative"] is False
     features._cache.update(at=0.0, flags=None)
+
+
+def test_a_refused_id_does_not_sink_its_batch(monkeypatch):
+    """Meta fails a whole ?ids= read over one hidden or deleted id: the
+    batch is split until that id is found, and the rest still come back."""
+    from app import meta
+
+    bad = {"c7", "c33"}
+    calls = []
+
+    def fake_call(url, params, *a, **k):
+        ids = params["ids"].split(",")
+        calls.append(len(ids))
+        if bad & set(ids):
+            raise meta.MetaError("(#100) Some of the aliases you requested do not exist")
+        return {i: {"id": i, "thumbnail_url": f"https://x/{i}.jpg"} for i in ids}
+
+    monkeypatch.setattr(meta, "_call", fake_call)
+    ids = [f"c{i}" for i in range(60)]
+    urls, refused = meta_pull.thumbnails("tok", CFG, ids)
+    assert set(urls) == set(ids) - bad and sorted(refused) == ["c33", "c7"]
+    assert len(calls) < 30  # halves, not one call per id
+
+    def temporary(url, params, *a, **k):
+        raise meta.MetaError("Service temporarily unavailable", transient=True)
+
+    monkeypatch.setattr(meta, "_call", temporary)
+    with pytest.raises(meta.MetaError):
+        meta_pull.thumbnails("tok", CFG, ids)
+
+
+def test_thumbnails_biggest_spend_first_skipping_hidden(tmp_path, monkeypatch):
+    store = LocalStore(str(tmp_path))
+    objects = {"ads": {
+        "a1": {"creative": {"id": "11", "object_type": "VIDEO"}},
+        "a2": {"creative": {"id": "22", "object_type": "PHOTO"}},
+        "a3": {"creative": {"id": "33", "object_type": "PRIVACY_CHECK_FAIL"}},
+        "a4": {"creative": {"id": "44", "object_type": "PHOTO"}},
+    }}
+    days = {"2026-12-20": [{"ad_id": "a1", "spend": 10}, {"ad_id": "a2", "spend": 900},
+                           {"ad_id": "a3", "spend": 5000}, {"ad_id": "a4", "spend": 50}]}
+    asked = []
+
+    def fake_thumbs(token, cfg, cids):
+        asked.extend(cids)
+        return {c: f"https://x/{c}.jpg" for c in cids if c != "44"}, ["44"]
+
+    class R:
+        ok, content, headers = True, b"\xff\xd8jpeg", {"content-type": "image/jpeg"}
+
+    monkeypatch.setattr(meta_pull, "thumbnails", fake_thumbs)
+    monkeypatch.setattr(job.requests, "get", lambda url, timeout: R())
+    log = []
+    have = job.pull_thumbs(store, "tok", CFG, objects, log, days)
+    assert asked == ["22", "44", "11"]  # by spend; the hidden one never asked
+    assert have == {"11", "22"} and job.get_bytes(store, "cache/creative/thumbs/22.jpg") == b"\xff\xd8jpeg"
+    assert "44" in store.get_json(job.THUMB_MISSES)
+    asked.clear()
+    job.pull_thumbs(store, "tok", CFG, objects, log, days)
+    assert asked == []  # saved ones and this week's misses are not asked again
