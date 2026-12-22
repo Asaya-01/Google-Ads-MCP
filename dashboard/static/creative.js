@@ -8,9 +8,10 @@ const CR = {
   acct: null, unit: "all", group: "creative", view: "grid", quad: "all", sort: "spend", desc: true,
   ungated: false, filters: [{ f: "spend", op: ">", v: 1 }], pivot: "sku", fcols: null, reports: null,
   report: null, cache: new Map(), entered: false, page: null, v: null, limit: 60,
+  tg: null, el: { media: "Video", section: "mix", metric: null }, aud: { metric: null, ckey: null }, // creative_elements.js
 };
 const CR_SUBS = [["overview", "Overview"], ["elemental", "Elemental"], ["audience", "Audience"], ["decay", "Launch Decay"], ["competitor", "Competitor"]];
-const CR_LATER = { elemental: "Phase 2", audience: "Phase 2", decay: "Phase 4", competitor: "Phase 3" };
+const CR_LATER = { decay: "Phase 4", competitor: "Phase 3" };
 const CR_QUADS = ["Winner", "Scale", "Bleeding", "Retire", "Learning", "Not enough data"];
 const CR_QCLS = { Winner: "q-win", Scale: "q-scale", Bleeding: "q-bleed", Retire: "q-retire", Learning: "q-learn", "Not enough data": "q-nd" };
 // label, format, direction (higher | lower | neutral)
@@ -27,7 +28,7 @@ const CR_M = {
 const CR_FCOLS = ["creatives", "ads", "spend", "share", "imp", "ctr", "roas", "val", "pur", "cpa", "aov", "cvr", "cpm"];
 // Top Funnel is never judged on ROAS: its format table shows the cost per result of each goal
 const CR_FCOLS_TF = ["creatives", "ads", "spend", "share", "imp", "ctr", "cpm", "atc", "cpatc", "lpv", "cplpv", "thru", "cpthru"];
-const CR_PIVOTS = [["sku", "Hero product"], ["creator", "Creator"], ["concept", "Angle"], ["language", "Language"], ["geo", "Geo"], ["offer", "Offer"], ["format", "Format"], ["stage", "Stage"]];
+const CR_PIVOTS = [["sku", "Hero product"], ["creator", "Creator"], ["concept", "Angle"], ["language", "Language"], ["geo", "Geo"], ["offer", "Offer"], ["format", "Format"], ["stage", "Stage"], ["t:category", "Category"], ["t:format", "Creative format"], ["t:hook", "Hook"], ["t:structure", "Structure"], ["t:claim", "Claim"], ["t:zone", "Body zone"], ["t:offer", "Offer type"], ["t:cta", "CTA"]];
 const CR_FILTER_FIELDS = [["spend", "Spend", "num"], ["imp", "Impressions", "num"], ["pur", "Purchases", "num"], ["roas", "ROAS", "num"], ["ctr", "CTR %", "num"], ["hook", "Hook rate %", "num"], ["name", "Name", "text"], ["campaign", "Campaign", "text"]];
 
 const crFmt = (k, v, compact) => mFormat((CR_M[k] || [k, "count"])[1], v, compact) ?? "–";
@@ -61,7 +62,8 @@ function crInfo(it) {
   return { top, c, ckey, name: name || "(no name)", camps: [...new Set(it.ads.map((a) => (ad.get(a) || {}).campaign).filter(Boolean))] };
 }
 const crTag = (it, dim) => {
-  const { top, c } = crInfo(it);
+  const { top, c, ckey } = crInfo(it);
+  if (dim.startsWith("t:")) return crTagOf(ckey, dim.slice(2))[0];
   const t = top.tags || {};
   switch (dim) {
     case "sku": return top.sku_label || "Other";
@@ -86,6 +88,7 @@ function crPass(it) {
   const { name, camps } = crInfo(it);
   for (const f of CR.filters) {
     let x;
+    if (f.f.startsWith("t:")) { if (crTag(it, f.f) !== f.v) return false; continue; }
     if (f.f === "name") x = name;
     else if (f.f === "campaign") x = camps.join(" | ");
     else if (f.f === "ctr" || f.f === "hook") x = it.m[f.f] == null ? null : it.m[f.f] * 100;
@@ -113,21 +116,21 @@ function crItems(acct, unitKey) {
   return { list, counts };
 }
 
-async function crFetchView(g) {
-  const key = `${CR.group}|${g.cur.join(",")}|${(g.prev || []).join(",")}`;
+async function crFetchView(g, group = CR.group) {
+  const key = `${group}|${g.cur.join(",")}|${(g.prev || []).join(",")}`;
   if (CR.cache.has(key)) return CR.cache.get(key);
   let v;
   if (embedded) {
     const all = embedded.creative_views || {};
-    v = all[key] || Object.entries(all).find(([k]) => k.startsWith(`${CR.group}|${g.cur.join(",")}|`))?.[1];
+    v = all[key] || Object.entries(all).find(([k]) => k.startsWith(`${group}|${g.cur.join(",")}|`))?.[1];
     if (!v) {
-      const first = Object.entries(all).find(([k]) => k.startsWith(`${CR.group}|`));
+      const first = Object.entries(all).find(([k]) => k.startsWith(`${group}|`));
       if (!first) throw new Error("the preview has no Creative data");
       v = { ...first[1], preview_note: `The preview carries only the last 7, 14 and 30 days of its data; showing ${first[1].cur_days[0]} to ${first[1].cur_days[first[1].cur_days.length - 1]}.` };
     }
   } else {
-    const r = await fetch("/api/creative/view", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cur_days: g.cur, prev_days: g.prev || [], group_by: CR.group }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || (await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+    const r = await fetch("/api/creative/view", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cur_days: g.cur, prev_days: g.prev || [], group_by: group }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
     v = await r.json();
   }
   if (CR.cache.size > 20) CR.cache.clear();
@@ -293,7 +296,7 @@ function crCard(it) {
     <h3 title="${esc(name)}" data-opens>${esc(name)}</h3>
     <p class="sub">${CR.v.group_by === "ad" ? "" : `Active in ${it.ads.length}/${c.ads || it.ads.length} ads · `}${age == null ? "" : `${age} d old · `}${stages.map((s) => `<span class="cr-stage">${esc(s)}</span>`).join(" ")}</p>
     <dl class="cr-met">${met.map(([mk, v, p]) => `<div><dt>${esc(CR_M[mk][0])}</dt><dd>${crFmt(mk, v, true)} ${mk === "spend" ? "" : crDelta(mk, v, p)}</dd></div>`).join("")}</dl>
-    ${crSpark(it.daily && it.daily.spend)}</div></article>`;
+    <div class="cr-cfoot">${crSpark(it.daily && it.daily.spend)}${embedded || !CR.tg ? "" : '<button type="button" class="cr-link" data-edit>Edit tags</button>'}</div></div></article>`;
 }
 
 function crHeat(vals, v, dir) {
@@ -393,6 +396,7 @@ function crDetail(it) {
   return `<div class="cr-detail" role="dialog" aria-label="${esc(name)}"><button type="button" class="cr-x" aria-label="Close">×</button>
     <div class="cr-dhead"><span class="cr-dmedia">${crThumb(c, "lg")}${crPlayBtn(it, c, name)}</span><div><h3>${esc(name)}</h3><p>${crQBadge(it)} ${crFlame(it)}</p><p class="sub">${esc(crWhy(it))}</p>${it.fatigue && it.fatigue.length ? `<p class="sub">Fatigue: frequency ${crFmt("freq", it.freq)}; ${esc(it.fatigue.join(", "))} against the comparison.</p>` : ""}</div></div>
     <dl class="cr-met wide">${mm.map(([m]) => `<div><dt>${esc(CR_M[m][0])}</dt><dd>${crFmt(m, val(m))} ${m === "spend" ? "" : crDelta(m, val(m), pval(m))}</dd></div>`).join("")}<div><dt>Frequency (7d)</dt><dd>${crFmt("freq", it.freq)}</dd></div>${it.hook_score != null ? `<div><dt>Hook score</dt><dd>${it.hook_score}/100</dd></div>` : ""}</dl>
+    <div id="cr-dtags"></div>
     ${c.body || c.title ? `<h4>Copy</h4><p class="cr-copy">${c.title ? `<b>${esc(c.title)}</b><br>` : ""}${esc(c.body || "")}</p><p class="sub">${c.cta ? `CTA ${esc(c.cta.replace(/_/g, " ").toLowerCase())} · ` : ""}${c.variants > 1 ? `${c.variants} copy variants (Advantage+ creative)` : "one copy"}${c.partnership ? " · partnership ad" : ""}</p>` : ""}
     ${c.hidden ? '<p class="sub">Meta hides this creative\'s media from the API (partnership privacy check); it is grouped by its ad name.</p>' : ""}
     <h4>Also running in</h4>${elsewhere.length ? `<ul class="notes">${elsewhere.map((x) => { const xu = CR.v.units[x.unit], xk = crMetricOf(xu); return `<li>${esc(xu.account_label)} · ${esc(xu.label)}: ${crFmt("spend", x.s.spend)} spend, ${esc(CR_M[xk][0])} ${crFmt(xk, x.m[xk])} · ${esc(x.quadrant)}</li>`; }).join("")}</ul>` : '<p class="sub">Only here in these dates.</p>'}
@@ -400,9 +404,9 @@ function crDetail(it) {
 }
 
 function crChips() {
-  const fl = (f) => { const d = CR_FILTER_FIELDS.find((x) => x[0] === f.f) || [f.f, f.f]; const op = { ">": ">", "<": "<", contains: "contains", "!contains": "doesn't contain" }[f.op]; return `${d[1]} ${op} ${f.v}`; };
+  const fl = (f) => { if (f.f.startsWith("t:")) return `${crDimLabel(f.f.slice(2))}: ${f.v}`; const d = CR_FILTER_FIELDS.find((x) => x[0] === f.f) || [f.f, f.f]; const op = { ">": ">", "<": "<", contains: "contains", "!contains": "doesn't contain" }[f.op]; return `${d[1]} ${op} ${f.v}`; };
   return `<div class="cr-chips">${CR.filters.map((f, i) => `<span class="chip on">${esc(fl(f))} <button type="button" data-fdel="${i}" aria-label="Remove filter">×</button></span>`).join("")}
-    <details class="cr-add"><summary class="chip">+ Add filter</summary><form id="cr-fform"><select name="f">${CR_FILTER_FIELDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select><select name="op"><option value=">">&gt;</option><option value="<">&lt;</option><option value="contains">contains</option><option value="!contains">doesn't contain</option></select><input name="v" required size="8" aria-label="Value"><button type="submit">Add</button></form></details></div>`;
+    <details class="cr-add"><summary class="chip">+ Add filter</summary><form id="cr-fform"><select name="f">${CR_FILTER_FIELDS.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select><select name="op"><option value=">">&gt;</option><option value="<">&lt;</option><option value="contains">contains</option><option value="!contains">doesn't contain</option></select><input name="v" required size="8" aria-label="Value"><button type="submit">Add</button></form></details>${CR.tg ? `<details class="cr-add"><summary class="chip">+ Tag filter</summary><form id="cr-tform"><select name="d" aria-label="Tag">${Object.entries(CR.tg.dims).map(([k, d]) => `<option value="${k}">${esc(d.label)}</option>`).join("")}</select><select name="v" aria-label="Value"></select><button type="submit">Add</button></form></details>` : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- render
@@ -439,11 +443,33 @@ function crBody(host, P, c, g) {
     ${rgSec("Formats", "what each format spent and returned", ft.html, { comp: "creative-formats", ctl: ft.pick })}
     ${rgSec("Groups", "each account + stage (Top Funnel: each campaign) has its own line", summary, { comp: "creative-groups" })}
     ${rgSec("Creative performance", `${list.length} ${CR.group === "ad" ? "ads" : "creatives"}${CR.quad === "all" ? "" : " · " + CR.quad}`, `${pills}<div class="cr-ctl">${views}${CR.view === "scatter" ? "" : sortSel}</div>${perf}${more}`, { comp: "creative-performance" })}
-    ${rgSec("By dimension", "the same creatives, grouped by a tag from their names", `<div class="seg" id="cr-pivot" role="group" aria-label="Dimension">${CR_PIVOTS.map(([k, l]) => `<button type="button" data-p="${k}" aria-pressed="${CR.pivot === k}">${l}</button>`).join("")}</div>${crPivot(list, u0)}`, { comp: "creative-pivot" })}
-    <ul class="notes">${(P.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}${P.excluded_spend ? `<li>Reach and Amazon spend left out over the whole history: ${esc(crFmt("spend", P.excluded_spend))}.</li>` : ""}</ul>
+    ${rgSec("By dimension", "the same creatives, grouped by a tag", `<div class="seg" id="cr-pivot" role="group" aria-label="Dimension">${CR_PIVOTS.map(([k, l]) => `<button type="button" data-p="${k}" aria-pressed="${CR.pivot === k}">${l}</button>`).join("")}</div>${crPivot(list, u0)}`, { comp: "creative-pivot" })}
+    ${CR.tg && CR.tg.na ? `<p class="na">${esc(CR.tg.na)}</p>` : ""}<ul class="notes">${(P.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}${P.excluded_spend ? `<li>Reach and Amazon spend left out over the whole history: ${esc(crFmt("spend", P.excluded_spend))}.</li>` : ""}</ul>
   </div></div>`;
   crBind(host, P, c, g, shown);
   if (CR.view === "scatter") crScatterDraw(shown, (uk) => CR.v.items.filter((it) => it.unit === uk && crPass(it) && (CR.quad === "all" || it.quadrant === CR.quad)));
+}
+
+// the creative's detail panel; edit: go straight to its tags; back: a way back to the list it came from
+function crOpenItem(it, { edit = false, back = null } = {}) {
+  let d = document.getElementById("cr-drawer");
+  if (!d) { d = document.createElement("div"); d.id = "cr-drawer"; document.body.appendChild(d); }
+  d.innerHTML = `<div class="cr-scrim"></div>${crDetail(it)}`;
+  const close = () => { d.innerHTML = ""; };
+  d.querySelector(".cr-x").addEventListener("click", close);
+  d.querySelector(".cr-scrim").addEventListener("click", close);
+  d.querySelector("[data-play]")?.addEventListener("click", (ev) => { const b = ev.currentTarget; crPlay(b.dataset.play, b.dataset.name, b); });
+  if (back) { const b = document.createElement("button"); b.type = "button"; b.className = "cr-link cr-back"; b.textContent = "← Back to the list"; b.addEventListener("click", back); d.querySelector(".cr-detail").prepend(b); }
+  crTagsPanel(d.querySelector("#cr-dtags"), it, edit);
+  d.querySelector(".cr-x").focus({ preventScroll: true });
+}
+// cards and rows marked data-item open the panel
+function crBindItems(host, opt = {}) {
+  const open = (el, edit) => { const it = CR.v.items.find((x) => x.key === el.dataset.item && x.unit === el.dataset.unit); if (it) crOpenItem(it, { ...opt, edit }); };
+  host.querySelectorAll("[data-item]").forEach((el) => {
+    el.addEventListener("click", (ev) => { if (ev.target.closest("[data-edit]")) open(el, true); else if (!ev.target.closest("a,button")) open(el, false); });
+    el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.target.closest("a,button")) open(el, false); });
+  });
 }
 
 function crBind(host, P, c, g, shown) {
@@ -461,6 +487,12 @@ function crBind(host, P, c, g, shown) {
   host.querySelectorAll(".cr-sort").forEach((b) => b.addEventListener("click", () => { const k = b.dataset.sort; if (CR.sort === k) CR.desc = !CR.desc; else { CR.sort = k; CR.desc = !["cpa", "cpr"].includes(k); } again(); }));
   host.querySelector(".cr-chips")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-fdel]"); if (b) { CR.filters.splice(Number(b.dataset.fdel), 1); again(); } });
   host.querySelector("#cr-fform")?.addEventListener("submit", (ev) => { ev.preventDefault(); const f = new FormData(ev.target); const fld = CR_FILTER_FIELDS.find((x) => x[0] === f.get("f")); let op = f.get("op"); if (fld[2] === "text" && (op === ">" || op === "<")) op = "contains"; if (fld[2] === "num" && op.includes("contains")) op = ">"; const v = String(f.get("v")).trim(); if (fld[2] === "num" && !Number.isFinite(Number(v))) return; CR.filters.push({ f: fld[0], op, v }); again(); });
+  const tform = host.querySelector("#cr-tform");
+  if (tform) {
+    const fill = () => { tform.elements.v.innerHTML = crTagValues(tform.elements.d.value).map((v) => `<option>${esc(v)}</option>`).join(""); };
+    tform.elements.d.addEventListener("change", fill); fill();
+    tform.addEventListener("submit", (ev) => { ev.preventDefault(); if (!tform.elements.v.value) return; CR.filters = [...CR.filters.filter((f) => f.f !== "t:" + tform.elements.d.value), { f: "t:" + tform.elements.d.value, op: "is", v: tform.elements.v.value }]; again(); });
+  }
   host.querySelectorAll("[data-fpick]").forEach((cb) => cb.addEventListener("change", () => { const all = CR.page.accounts[CR.acct].role === "top_funnel" ? CR_FCOLS_TF : CR_FCOLS; const keep = (CR.fcols || []).filter((x) => all.includes(x)); const cur = keep.length ? keep : [...all]; const k = cb.dataset.fpick; CR.fcols = (CR.fcols || []).filter((x) => !all.includes(x)); CR.fcols = [...CR.fcols, ...(cb.checked ? (cur.includes(k) ? cur : [...cur, k]) : cur.filter((x) => x !== k))]; crSave(); again(); }));
   let drag = null;
   host.querySelectorAll("th[data-fcol]").forEach((th) => {
@@ -469,31 +501,19 @@ function crBind(host, P, c, g, shown) {
     th.addEventListener("drop", (ev) => { ev.preventDefault(); const to = th.dataset.fcol; if (!drag || drag === to) return; const cols = [...host.querySelectorAll("th[data-fcol]")].map((x) => x.dataset.fcol).filter((x) => x !== drag); cols.splice(cols.indexOf(to), 0, drag); const all = CR.page.accounts[CR.acct].role === "top_funnel" ? CR_FCOLS_TF : CR_FCOLS; CR.fcols = [...(CR.fcols || []).filter((x) => !all.includes(x)), ...cols]; crSave(); again(); });
   });
   host.querySelectorAll("[data-item]").forEach((el) => el.querySelector("[data-play]")?.addEventListener("click", (ev) => { const b = ev.currentTarget; crPlay(b.dataset.play, b.dataset.name, b); }));
-  const open = (el) => {
-    const key = el.dataset.item, unit = el.dataset.unit;
-    const it = CR.v.items.find((x) => x.key === key && x.unit === unit);
-    if (!it) return;
-    let d = document.getElementById("cr-drawer");
-    if (!d) { d = document.createElement("div"); d.id = "cr-drawer"; document.body.appendChild(d); }
-    d.innerHTML = `<div class="cr-scrim"></div>${crDetail(it)}`;
-    const close = () => { d.innerHTML = ""; };
-    d.querySelector(".cr-x").addEventListener("click", close);
-    d.querySelector(".cr-scrim").addEventListener("click", close);
-    d.querySelector("[data-play]")?.addEventListener("click", (ev) => { const b = ev.currentTarget; crPlay(b.dataset.play, b.dataset.name, b); });
-    d.querySelector(".cr-x").focus();
-  };
-  host.querySelectorAll("[data-item]").forEach((el) => { el.addEventListener("click", (ev) => { if (!ev.target.closest("a,button")) open(el); }); el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.target.closest("a,button")) open(el); }); });
-  if (!CR.escBound) { CR.escBound = true; document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (document.getElementById("cr-player")) { crPlayClose(); return; } const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; } }); window.addEventListener("hashchange", () => { crPlayClose(); const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; }); }
+  crBindItems(host);
   crReportsBind(again);
 }
 
 R.creative = (page) => {
+  if (!CR.escBound) { CR.escBound = true; document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (document.getElementById("cr-player")) { crPlayClose(); return; } const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; } }); window.addEventListener("hashchange", () => { crPlayClose(); const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; }); }
   const q = new URLSearchParams(location.hash.split("?")[1] || "");
   const sub = q.get("sub") || "overview";
-  const nav = `<nav class="subtabs" aria-label="Creative views">${CR_SUBS.map(([k, l]) => `<a href="#creative${k === "overview" ? "" : "?sub=" + k}" ${sub === k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`;
+  const nav = `<nav class="subtabs" aria-label="Creative views">${CR_SUBS.map(([k, l]) => `<a href="#creative${k === "overview" ? "" : "?sub=" + k}" ${sub === k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}${embedded ? "" : '<button type="button" class="cr-link cr-gear" id="cr-settings">Settings</button>'}</nav>`;
   rgTab("creative", ["creative"], nav, async () => {
     const host = document.getElementById("rg-body");
-    if (sub !== "overview") { host.innerHTML = `<section class="card"><h2>${esc(CR_SUBS.find((s) => s[0] === sub)?.[1] || sub)}</h2><p class="sub">Coming in ${esc(CR_LATER[sub] || "a later phase")} of the Creative build.</p></section>`; return; }
+    document.getElementById("cr-settings")?.addEventListener("click", () => crSettingsOpen(() => R.creative(page)));
+    if (CR_LATER[sub]) { host.innerHTML = `<section class="card"><h2>${esc(CR_SUBS.find((s) => s[0] === sub)?.[1] || sub)}</h2><p class="sub">Coming in ${esc(CR_LATER[sub] || "a later phase")} of the Creative build.</p></section>`; return; }
     const P = state.pages.creative || page;
     CR.page = P;
     if (!P || !P.dates || !P.dates.length) { host.innerHTML = '<section class="card"><p class="na">Data unavailable: the Creative job has not built its data yet. It runs at 07:30 and 13:30 IST.</p></section>'; return; }
@@ -508,6 +528,11 @@ R.creative = (page) => {
     const inData = g.cur.filter((d) => P.dates.includes(d));
     if (!inData.length) { host.innerHTML = `<section class="card"><p class="na">Data unavailable: the Creative data covers ${esc(P.dates[0])} to ${esc(P.dates[P.dates.length - 1])}.</p></section>`; return; }
     host.innerHTML = '<p class="empty">Placing the creatives…</p>';
+    await crTagsLoad();
+    if (sub === "elemental" || sub === "audience") {
+      try { CR.v = await crFetchView(g, "creative"); await (sub === "elemental" ? crElemental : crAudience)(host, P, c, g); } catch (e) { if (state.tab === "creative") host.innerHTML = `<section class="card"><p class="na">Data unavailable: ${esc(e.message)}</p></section>`; }
+      return;
+    }
     if (CR.reports === null) await crReportsLoad();
     const rid = q.get("report");
     if (rid && rid !== CR.report) { const r = (CR.reports || []).find((x) => x.id === rid); if (r) { CR.report = r.id; crApply(r.settings); } }
@@ -545,5 +570,5 @@ function crHealth(P, D) {
     }
     tie = n ? `<div class="ck"><span class="spill ${worst < 1 ? "ok" : "late"}"><i></i>${worst < 1 ? "Creative's Meta spend ties to the dashboard" : "Creative's Meta spend differs from the dashboard"}</span><span class="why">${n} days compared${worst >= 1 && worstDay ? `; largest daily difference ${esc(mFormat("currency", worst))} on ${esc(worstDay)}` : ", all within ₹100 or 0.5% a day"}. Both pulls read the same two accounts; a difference usually means one of them ran before Meta settled the day.</span></div>` : "";
   }
-  return run + errList + cover + ident + tie;
+  return run + errList + cover + ident + tie + crEnrichHealth(P);
 }

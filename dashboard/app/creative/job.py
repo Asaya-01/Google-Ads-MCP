@@ -14,7 +14,8 @@ Each run, read-only on the allowlisted Meta accounts:
   3. the audience breakdowns (age, gender, placement, device) for the
      trailing days and missing days of the last breakdown_days;
   4. unique reach per ad over the last 7 / 14 / 30 days;
-  5. pages/creative.json, and status/creative.json for Data health.
+  5. pages/creative.json, pages/creative_audience.json (the breakdowns), and
+     status/creative.json for Data health.
 It never touches cache/meta/, the other pages, or the other jobs.
 """
 
@@ -33,11 +34,13 @@ import requests
 
 from .. import secrets, settings
 from ..store import default_store
-from . import build, meta_pull
+from . import audience, build, meta_pull
 
 IST = ZoneInfo("Asia/Kolkata")
 DAY_PATH = "cache/creative/meta/{}.json"
-BREAK_PATH = "cache/creative/breakdowns/{}/{}.json"
+# v2: with landing page views and ThruPlays (the first version had neither)
+BREAK_DIR = "cache/creative/breakdowns_v2/{}/"
+BREAK_PATH = BREAK_DIR + "{}.json"
 OBJECTS = "cache/creative/objects.json"
 REACH = "cache/creative/reach.json"
 THUMB = "cache/creative/thumbs/{}.jpg"
@@ -190,7 +193,7 @@ def pull_thumbs(store, token: str, cfg: dict, objects: dict, log: list, days: di
 def pull_breakdowns(store, token: str, cfg: dict, latest: dt.date, log: list) -> None:
     ccfg = cfg["creative"]
     for dim, fields in ccfg["breakdowns"].items():
-        have = list_names(store, f"cache/creative/breakdowns/{dim}/", ".json")
+        have = list_names(store, BREAK_DIR.format(dim), ".json")
         days = plan_days(have, latest, ccfg["breakdown_days"], ccfg["trailing_days"], ccfg["backfill_days_per_run"])
         for since, until in _runs(days):
             rows = []
@@ -226,13 +229,24 @@ def load_days(store, cfg: dict, latest: dt.date) -> dict[str, list]:
     return out
 
 
-def rebuild(store, cfg: dict, latest: dt.date) -> dict:
+def rebuild(store, cfg: dict, latest: dt.date, errors: dict | None = None) -> dict:
     days = load_days(store, cfg, latest)
     objects = store.get_json(OBJECTS) or {"ads": {}}
     reach = store.get_json(REACH)
     thumbs = list_names(store, "cache/creative/thumbs/", ".jpg")
     page = build.build(days, objects, reach, cfg, thumbs)
     store.put_json(PAGE, page)
+    try:
+        aud = {dim: {} for dim in cfg["creative"]["breakdowns"]}
+        for dim in aud:
+            for d in _span(latest, cfg["creative"]["breakdown_days"]):
+                doc = store.get_json(BREAK_PATH.format(dim, d))
+                if doc is not None:
+                    aud[dim][d] = doc.get("rows") or []
+        store.put_json(audience.PAGE, audience.build(aud, [a["id"] for a in page["ads"]]))
+    except Exception as exc:  # the Overview never waits on the Audience data
+        traceback.print_exc()
+        (errors if errors is not None else {})["audience page"] = f"{type(exc).__name__}: {exc}"[:300]
     return page
 
 
@@ -266,10 +280,10 @@ def run(store=None, now: dt.datetime | None = None, only_rebuild: bool = False) 
                 except Exception as exc:  # one failed step never stops the rest
                     errors[name] = f"{type(exc).__name__}: {exc}"[:500]
                     traceback.print_exc()
-    page = rebuild(store, cfg, latest)
+    page = rebuild(store, cfg, latest, errors)
     have = sorted(list_names(store, "cache/creative/meta/", ".json"))
     span = set(_span(latest, ccfg["history_days"]))
-    bd = {dim: max(list_names(store, f"cache/creative/breakdowns/{dim}/", ".json"), default=None)
+    bd = {dim: max(list_names(store, BREAK_DIR.format(dim), ".json"), default=None)
           for dim in ccfg["breakdowns"]}
     status = {
         **status,

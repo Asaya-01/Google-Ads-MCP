@@ -1,6 +1,8 @@
 /* Creative tab (static/creative.js) */
 .cr-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
-.cr-main { min-width: 0; }
+.cr-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: stretch; }
+.cr-main > * { margin-block: 0; }
+.cr-main > .seg { justify-self: start; max-width: 100%; }
 .cr-reports { position: sticky; top: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
 .cr-reports summary { font-weight: 600; cursor: pointer; }
 .cr-reports ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
@@ -106,4 +108,56 @@
 .cr-main td.text:first-child { min-width: 150px; }
 .cr-main .cr-tbl td.cr-name { min-width: 240px; }
 .cr-main td.text { overflow-wrap: anywhere; white-space: normal; max-width: 320px; }
-.cr-sel select { max-width: 240px; }
+.cr-sel select { max-width: min(240px, 60vw); }
+/* tags, Elemental, Audience, settings (static/creative_elements.js) */
+.cr-link { font: inherit; font-size: 12.5px; background: none; border: 0; padding: 2px 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.cr-gear { margin-left: auto; padding: 6px 8px; align-self: center; flex: none; }
+.cr-back { display: block; margin: 0 0 10px; }
+.cr-cfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cr-tags { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 14px; margin: 0; }
+.cr-tags dt { font-size: 11px; color: var(--muted); }
+.cr-tags dd { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.cr-tags dd.none { font-weight: 400; color: var(--muted); }
+.cr-tags dd span { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.cr-tagform label { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); gap: 4px 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+.cr-tagform label .sub { grid-column: 2; font-size: 11px; margin: 0; }
+.cr-tagform select, .cr-tagform input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; font-size: 16px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+@media (min-width: 701px) { .cr-tagform select, .cr-tagform input { font-size: 13px; } }
+.cr-fbtn { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.cr-fbtn button { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.cr-fbtn .primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.cr-fmsg:empty { display: none; }
+.cr-con { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+.cr-con summary { cursor: pointer; overflow-wrap: anywhere; }
+.cr-elgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 16px; align-items: start; }
+.cr-elgrid > * { min-width: 0; }
+.cr-el td, .cr-el th { vertical-align: top; }
+.cr-main .cr-el td.text:first-child { min-width: 130px; }
+.cr-el tr.cr-dim td { color: var(--muted); }
+.cr-el .cr-sc0 { white-space: nowrap; }
+.cr-sbar { display: inline-block; position: relative; width: 60px; height: 8px; border-radius: 4px; background: var(--accent-wash); vertical-align: middle; }
+.cr-sbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--series-1); }
+.cr-sbar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.cr-snum { display: inline-block; min-width: 26px; margin-left: 6px; text-align: right; font-variant-numeric: tabular-nums; }
+.cr-h3 { margin: 12px 0 6px; font-size: 13px; }
+.cr-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; }
+.cr-ret { height: 280px; }
+.cr-ltitle { padding-right: 28px; }
+.cr-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.cr-list li { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.cr-list li > div { min-width: 0; display: grid; gap: 3px; justify-items: start; }
+.cr-list b { font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .cr-tagform label { grid-template-columns: minmax(0, 1fr); }
+  .cr-tagform label .sub { grid-column: 1; }
+  .cr-link { padding: 8px 0; }
+  .cr-sbar { width: 52px; }
+}
+.cr-main b { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  body .tab-filters .cr-sel { max-width: 100%; min-width: 0; }
+  body .tab-filters .cr-sel select { flex: 0 1 auto; min-width: 0; max-width: calc(100vw - 130px); }
+  .cr-add form { position: fixed; z-index: 40; top: auto; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .cr-add form select, .cr-add form input { flex: 1 1 100%; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 40px; }
+  .cr-add form button { min-height: 40px; }
+}

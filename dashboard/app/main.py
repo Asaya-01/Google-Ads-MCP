@@ -742,6 +742,88 @@ def _creative_on() -> None:
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+_creative_docs: dict = {"at": 0.0, "over": None, "manual": {}, "na": None}
+_creative_index: dict = {"at": 0.0, "index": None}
+_creative_aud: dict = {"at": 0.0, "page": None}
+_creative_views: dict = {}
+CREATIVE_DOCS_TTL = 60
+
+
+def creative_docs(fresh: bool = False) -> dict:
+    """The saved Creative settings and manual tags, kept for a minute. If
+    they cannot be read the tab still works on the defaults, and says so."""
+    from .creative import docs, overrides, tags
+
+    now = time.time()
+    if fresh or now - _creative_docs["at"] > CREATIVE_DOCS_TTL:
+        try:
+            db = docs.backend(store())
+            _creative_docs.update(over=overrides.load(db), manual=db.all(tags.COLL), na=None)
+        except Exception as exc:
+            _creative_docs["na"] = f"Saved tags and settings could not be read ({type(exc).__name__}); showing the {'last ones read' if _creative_docs['over'] is not None else 'defaults'}."
+        _creative_docs["at"] = now
+        _creative_views.clear()
+    return _creative_docs
+
+
+def creative_cfg() -> dict:
+    """config.json -> creative with the saved settings laid over it."""
+    from .creative import overrides
+
+    return overrides.apply(settings.config()["creative"], creative_docs()["over"])
+
+
+def creative_index() -> dict:
+    """The enrich job's tags, kept for five minutes."""
+    now = time.time()
+    if _creative_index["index"] is None or now - _creative_index["at"] > CREATIVE_TTL:
+        _creative_index.update(index=store().get_json("cache/creative/enrich.json") or {"items": {}}, at=now)
+    return _creative_index["index"]
+
+
+def creative_tags(pg: dict) -> dict:
+    from .creative import tags
+
+    return tags.merged(pg, creative_index(), creative_docs()["manual"], settings.config(), creative_cfg())
+
+
+def _creative_view(pg: dict, cur: list[str], prev: list[str], group_by: str) -> dict:
+    """engine.view, kept for the next question about the same days."""
+    from .creative import engine
+
+    ccfg = creative_cfg()  # may clear the kept views when the settings are read again
+    key = (pg.get("generated_at"), group_by, tuple(cur), tuple(prev))
+    v = _creative_views.get(key)
+    if v is None:
+        v = engine.view(pg, cur, prev, group_by, ccfg)
+        if len(_creative_views) >= 6:
+            _creative_views.clear()
+        _creative_views[key] = v
+    return v
+
+
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Expected JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    return body
+
+
+def _days_of(body: dict, key: str) -> list[str]:
+    raw = body.get(key)
+    return [d for d in raw if isinstance(d, str) and _DAY.match(d)][:400] if isinstance(raw, list) else []
+
+
+def _creative_ready() -> dict:
+    pg = creative_page()
+    if pg is None:
+        raise HTTPException(503, "The Creative data has not been built yet. Its job runs at 07:30 and 13:30 IST.")
+    return pg
+
+
 @app.post("/api/creative/view")
 async def creative_view(request: Request, user: str = Depends(current_user)):
     """The Creative Overview for picked days: quadrants, lines, format table
@@ -749,22 +831,126 @@ async def creative_view(request: Request, user: str = Depends(current_user)):
     _creative_on()
     from .creative import engine
 
+    body = await _json_body(request)
+    pg = _creative_ready()
+    v = _creative_view(pg, _days_of(body, "cur_days"), _days_of(body, "prev_days"), "ad" if body.get("group_by") == "ad" else "creative")
+    return JSONResponse({**v, "formats": {a: engine.format_table(pg, v, a) for a in pg["accounts"]}})
+
+
+def _creative_scope(body: dict, pg: dict) -> tuple[str, str]:
+    account = body.get("account")
+    if account not in pg["accounts"]:
+        raise HTTPException(400, "Unknown account")
+    unit = body.get("unit") or "all"
+    if unit != "all" and unit not in pg["units"]:
+        raise HTTPException(400, "Unknown stage or campaign")
+    return account, unit
+
+
+@app.post("/api/creative/elemental")
+async def creative_elemental(request: Request, user: str = Depends(current_user)):
+    """The Elemental sub-tab (app/creative/elemental.py). Body: {cur_days,
+    prev_days, account, unit, media, section, metric}."""
+    _creative_on()
+    from .creative import elemental
+
+    body = await _json_body(request)
+    pg = _creative_ready()
+    account, unit = _creative_scope(body, pg)
+    ccfg = creative_cfg()
+    section = body.get("section") or "mix"
+    if section not in ccfg["tags"]["sections"]:
+        raise HTTPException(400, "Unknown section")
+    v = _creative_view(pg, _days_of(body, "cur_days"), _days_of(body, "prev_days"), "creative")
+    return JSONResponse(elemental.compute(pg, v, creative_tags(pg), ccfg, account, unit,
+                                          "Image" if body.get("media") == "Image" else "Video", section, body.get("metric")))
+
+
+@app.post("/api/creative/audience")
+async def creative_audience(request: Request, user: str = Depends(current_user)):
+    """The Audience sub-tab (app/creative/audience.py). Body: {cur_days,
+    prev_days, account, unit, metric, ckey}."""
+    _creative_on()
+    from .creative import audience
+
+    body = await _json_body(request)
+    pg = _creative_ready()
+    account, unit = _creative_scope(body, pg)
+    now = time.time()
+    if _creative_aud["page"] is None or now - _creative_aud["at"] > CREATIVE_TTL:
+        raw = store().get_json(audience.PAGE)
+        _creative_aud.update(page=audience.pack(raw) if raw else None, at=now)
+    if _creative_aud["page"] is None:
+        raise HTTPException(503, "The Audience data has not been built yet. The Creative job builds it at 07:30 and 13:30 IST.")
+    ckey = body.get("ckey")
+    if ckey is not None and ckey not in pg["creatives"]:
+        raise HTTPException(404, "No such creative")
+    return JSONResponse(audience.compute(_creative_aud["page"], pg, creative_cfg(), account, _days_of(body, "cur_days"),
+                                         _days_of(body, "prev_days"), unit, body.get("metric"), ckey))
+
+
+@app.api_route("/api/creative/tags", methods=["GET", "POST"])
+async def creative_tags_route(request: Request, user: str = Depends(current_user)):
+    """GET: every creative's tags and what may be picked. POST {ckey, tags:
+    {dimension: value or null}}: manual edits (app/creative/tags.py)."""
+    _creative_on()
+    from .creative import docs, tags
+
+    pg = _creative_ready()
+    cfg, ccfg = settings.config(), creative_cfg()
+    if request.method == "GET":
+        items = creative_index()["items"]
+        return JSONResponse({
+            "dims": {d: {"label": x["label"], "values": tags.allowed(d, cfg, ccfg), "edit": x["by"] != ["meta"], "video_only": bool(x.get("video_only"))}
+                     for d, x in ccfg["tags"]["dimensions"].items()},
+            "sections": {k: x["label"] for k, x in ccfg["tags"]["sections"].items()},
+            "tags": {k: {d: [t["value"], t["source"], t["confidence"]] for d, t in row.items()} for k, row in creative_tags(pg).items()},
+            "evidence": {k: {"used": r.get("evidence") or [], "video": r.get("video"), "state": r.get("state"), "length": r.get("length")}
+                         for k, r in items.items() if k in pg["creatives"]},
+            "na": creative_docs()["na"],
+        })
+    body = await _json_body(request)
+    ckey = body.get("ckey")
     try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(400, "Expected JSON")
-    if not isinstance(body, dict):
-        raise HTTPException(400, "Expected a JSON object")
-    cur = [d for d in body.get("cur_days") or [] if isinstance(d, str) and _DAY.match(d)][:400]
-    prev = [d for d in body.get("prev_days") or [] if isinstance(d, str) and _DAY.match(d)][:400]
-    group_by = "ad" if body.get("group_by") == "ad" else "creative"
-    pg = creative_page()
-    if pg is None:
-        return Response(content='{"error": "The Creative data has not been built yet. Its job runs at 07:30 and 13:30 IST."}',
-                        status_code=503, media_type="application/json")
-    v = engine.view(pg, cur, prev, group_by)
-    v["formats"] = {a: engine.format_table(pg, v, a) for a in pg["accounts"]}
-    return JSONResponse(v)
+        tags.save(docs.backend(store()), pg, ckey if isinstance(ckey, str) else "", body.get("tags"), user, cfg, ccfg)
+    except KeyError:
+        raise HTTPException(404, "No such creative")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(503, f"The tags could not be saved: {type(exc).__name__}")
+    creative_docs(fresh=True)
+    return {"tags": {d: [t["value"], t["source"], t["confidence"]] for d, t in creative_tags(pg)[ckey].items()}}
+
+
+@app.get("/api/creative/transcript")
+def creative_transcript(ckey: str, user: str = Depends(current_user)):
+    """What was said in one creative's video, when the enrich job could read it."""
+    _creative_on()
+    from .creative import docs, enrich
+
+    if ckey not in _creative_ready()["creatives"]:
+        raise HTTPException(404, "No such creative")
+    return store().get_json(enrich.ASSET.format(docs.key_id(ckey))) or {"transcript": None}
+
+
+@app.api_route("/api/creative/settings", methods=["GET", "POST"])
+async def creative_settings(request: Request, user: str = Depends(current_user)):
+    """Benchmarks, gates, the AI cap and the concept map (app/creative/overrides.py)."""
+    _creative_on()
+    from .creative import docs, overrides
+
+    base = settings.config()["creative"]
+    if request.method == "POST":
+        body = await _json_body(request)
+        try:
+            overrides.save(docs.backend(store()), body, base, user)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        except Exception as exc:
+            raise HTTPException(503, f"The settings could not be saved: {type(exc).__name__}")
+        creative_docs(fresh=True)
+    return {"current": overrides.view(creative_cfg()), "defaults": overrides.view(base), "na": creative_docs()["na"]}
 
 
 _THUMB_ID = re.compile(r"^\d{1,25}$")
@@ -867,6 +1053,8 @@ def page(tab: str, user: str = Depends(current_user)):
         if pg is not None:
             out = {k: v for k, v in pg.items() if k not in ("rows", "reach")}
             out["job"] = store().get_json("status/creative.json")
+            out["enrich"] = store().get_json("status/creative_enrich.json")
+            out["settings"] = {**out["settings"], **{k: creative_cfg()[k] for k in ("benchmarks_roas", "gates")}}
             return out
     payload = store().get_json(f"pages/{tab}.json")
     if tab == "cro":  # the Connect button must show before the first sync

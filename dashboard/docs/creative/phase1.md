@@ -9,7 +9,7 @@ A **Creative** entry after *Marketing*, with sub-tabs (`#creative?sub=…`):
 | Sub-tab | Phase | What it shows |
 |---|---|---|
 | Overview | 1 | Format table, each creative's quadrant in a grid / table / scatter, group summary (lines, concentration, Bleeding ₹), dimension pivot, Custom Reports |
-| Elemental, Audience | 2 | placeholders |
+| Elemental, Audience | 2 | see [phase2.md](phase2.md) |
 | Competitor | 3 | placeholder |
 | Launch Decay | 4 | placeholder |
 
@@ -33,7 +33,7 @@ Overview uses the shared date bar, comparison and BAU / Sale switch. On first op
   2. ad objects with their creative (video id, image hash, asset feed, product set, copy) for new and recently active ads → `cache/creative/objects.json`;
   3. thumbnails (480 px), up to 600 new ones a run, biggest spend first → `cache/creative/thumbs/<creative id>.jpg`;
   4. unique reach per ad over 7 / 14 / 30 days → `cache/creative/reach.json`;
-  5. age, gender, placement and device breakdowns for the last 30 days → `cache/creative/breakdowns/` (used from Phase 2);
+  5. age, gender, placement and device breakdowns for the last 30 days → `cache/creative/breakdowns_v2/` (the Audience sub-tab);
   6. `pages/creative.json` and `status/creative.json`.
 - **Meta reads:** read-only, allowlisted accounts only, through the same retry / day-by-day / background-report path as the D2C pull (`app/meta.py`). No attribution window is sent, so numbers use each ad set's own setting (shown in the header, e.g. "7-day click, 1-day view, 1-day engaged view").
 - **Web service:** `/api/creative/view` sums the picked days and places the quadrants (`app/creative/engine.py`) on each request; `/api/creative/thumb/<id>` serves thumbnails; `/api/creative/reports` stores Custom Reports. `/api/creative/play/<ad id>` finds an ad's video. All need the flag on and a signed-in allowlisted user.

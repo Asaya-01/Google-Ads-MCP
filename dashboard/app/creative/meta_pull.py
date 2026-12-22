@@ -20,6 +20,8 @@ INSIGHT_FIELDS = (
     "video_p100_watched_actions,video_avg_time_watched_actions,attribution_setting"
 )
 BREAKDOWN_FIELDS = "date_start,account_id,ad_id,spend,impressions,inline_link_clicks,actions,action_values"
+# asked for too, unless Meta refuses it with that breakdown
+BREAKDOWN_VIDEO = "video_thruplay_watched_actions"
 VIDEO_LISTS = {
     "thruplays": "video_thruplay_watched_actions",
     "p25": "video_p25_watched_actions",
@@ -115,13 +117,19 @@ def breakdown(token: str, cfg: dict, account_id: str, dims: list[str], since: st
         "level": "ad",
         "time_increment": 1,
         "time_range": json.dumps({"since": since, "until": until}),
-        "fields": BREAKDOWN_FIELDS,
+        "fields": f"{BREAKDOWN_FIELDS},{BREAKDOWN_VIDEO}",
         "breakdowns": ",".join(dims),
         "limit": 500,
         "access_token": token,
     }
+    try:
+        raw = meta._insights(_base(cfg), account_id, params)
+    except meta.MetaError as exc:
+        if exc.transient:
+            raise
+        raw = meta._insights(_base(cfg), account_id, {**params, "fields": BREAKDOWN_FIELDS})
     out = []
-    for r in meta._insights(_base(cfg), account_id, params):
+    for r in raw:
         out.append({
             "date": r["date_start"], "account_id": account_id, "ad_id": r.get("ad_id"),
             "segment": " · ".join(str(r.get(d) or "unknown") for d in dims),
@@ -129,6 +137,7 @@ def breakdown(token: str, cfg: dict, account_id: str, dims: list[str], since: st
             "link_clicks": int(float(r.get("inline_link_clicks") or 0)),
             "purchases": _first(r.get("actions"), pt), "value": _first(r.get("action_values"), pt),
             "atc": _first(r.get("actions"), at["atc"]), "v3s": _first(r.get("actions"), at["video_3s"]),
+            "lpv": _first(r.get("actions"), at["lpv"]), "thruplays": _sum_list(r.get(BREAKDOWN_VIDEO)),
         })
     return out
 

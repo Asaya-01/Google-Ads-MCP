@@ -1,0 +1,6 @@
+# Builds one of this folder's Dockerfiles with the dashboard folder as context.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -f, "creative_enrich/${_FILE}", --build-arg, "BASE=${_BASE}", -t, "${_IMAGE}", .]
+images: ["${_IMAGE}"]
+timeout: 2400s

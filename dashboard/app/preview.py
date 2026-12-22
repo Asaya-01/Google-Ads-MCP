@@ -74,6 +74,33 @@ def creative_views(page: dict) -> dict:
     return out
 
 
+def creative_extra(page: dict, views: dict, aud: dict | None, index: dict | None) -> dict:
+    """The tags, the Elemental and the Audience answers for the preview's
+    windows: every account, all stages, each section's own metric."""
+    from .creative import audience, elemental, tags
+
+    cfg = settings.config()
+    ccfg = cfg["creative"]
+    tg = tags.merged(page, index, None, cfg, ccfg)
+    out = {"creative_elemental": {}, "creative_audience": {}, "creative_tags": {
+        "dims": {d: {"label": x["label"], "values": tags.allowed(d, cfg, ccfg), "edit": False, "video_only": bool(x.get("video_only"))} for d, x in ccfg["tags"]["dimensions"].items()},
+        "sections": {k: x["label"] for k, x in ccfg["tags"]["sections"].items()},
+        "tags": {k: {d: [t["value"], t["source"], t["confidence"]] for d, t in row.items()} for k, row in tg.items()},
+        "evidence": {}, "na": None}}
+    packed = audience.pack(aud) if aud else None
+    for key, v in views.items():
+        group, cur, prev = key.split("|")
+        if group != "creative":
+            continue
+        for a in page["accounts"]:
+            for media in ("Video", "Image"):
+                for sec in ccfg["tags"]["sections"]:
+                    out["creative_elemental"][f"{a}|{media}|{sec}|{cur}"] = elemental.compute(page, v, tg, ccfg, a, media=media, section=sec)
+            if packed:
+                out["creative_audience"][f"{a}|{cur}"] = audience.compute(packed, page, ccfg, a, cur.split(","), prev.split(",") if prev else [])
+    return out
+
+
 def render(
     pages: dict, status: dict, out: str, census: dict | None = None, extra: dict | None = None
 ) -> None:
@@ -173,6 +200,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.creative:
         cpage = json.loads(pathlib.Path(args.creative).read_text(encoding="utf-8"))
         extra["creative_views"] = creative_views(cpage)
+
+        def beside(name):  # the Creative job writes them next to each other
+            p = pathlib.Path(args.creative).parent / name
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+        extra.update(creative_extra(cpage, extra["creative_views"], beside("creative_audience.json"),
+                                    beside("../cache/creative/enrich.json")))
         pages["creative"] = {k: v for k, v in cpage.items() if k not in ("rows", "reach")}
     render(pages, status, args.out, census, extra)
     print(f"Wrote {args.out}")

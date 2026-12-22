@@ -1,0 +1,20 @@
+# Base image for the Creative enrich job: whisper.cpp (free, runs on the job's
+# own CPU, nothing is sent anywhere) with its "small" multilingual model, and
+# ffmpeg. deploy_creative.sh builds it once and reuses it.
+FROM python:3.12-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake git curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone -q --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp /src \
+    && cmake -S /src -B /src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF \
+         -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+    && cmake --build /src/build -j"$(nproc)" --target whisper-cli
+# the checksum is the one whisper.cpp publishes in models/README.md
+RUN curl -fsSL --retry 5 -o /ggml-small.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin \
+    && echo "55356645c2b361a969dfd0ef2c5a50d530afd8d5  /ggml-small.bin" | sha1sum -c -
+
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/build/bin/whisper-cli /usr/local/bin/whisper-cli
+COPY --from=build /ggml-small.bin /models/ggml-small.bin
+ENV WHISPER_BIN=/usr/local/bin/whisper-cli WHISPER_MODEL=/models/ggml-small.bin
+RUN whisper-cli --help >/dev/null 2>&1 && ffmpeg -version >/dev/null
