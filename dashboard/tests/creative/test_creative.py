@@ -372,3 +372,14 @@ def test_thumbnails_biggest_spend_first_skipping_hidden(tmp_path, monkeypatch):
     asked.clear()
     job.pull_thumbs(store, "tok", CFG, objects, log, days)
     assert asked == []  # saved ones and this week's misses are not asked again
+
+
+def test_a_request_meta_refuses_outright_is_an_error_not_silence(monkeypatch):
+    from app import meta
+
+    def wrong_field(url, params, *a, **k):
+        raise meta.MetaError("(#100) Tried accessing nonexisting field (code 100)")
+
+    monkeypatch.setattr(meta, "_call", wrong_field)
+    with pytest.raises(meta.MetaError, match="refused every one"):
+        meta_pull.ads("tok", CFG, [str(i) for i in range(200)])

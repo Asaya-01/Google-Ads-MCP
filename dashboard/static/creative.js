@@ -469,7 +469,8 @@ function crHealth(P, D) {
   const cover = `<p>${j.days_cached ?? P.dates.length} of ${j.days_wanted ?? "?"} days cached (${esc(P.dates[0])} to ${esc(P.dates[P.dates.length - 1])}; the job backfills the rest a few weeks per run). ${P.ads.length} ads, ${Object.keys(P.creatives).length} creatives. Reach as of ${esc(P.reach_as_of || "–")}. Audience breakdowns latest: ${esc(Object.entries(j.breakdowns_latest || {}).map(([k, v]) => `${k} ${v || "none"}`).join(", ") || "–")}.</p>`;
   const how = Object.entries(Object.values(P.creatives).reduce((m, c) => { m[c.how] = (m[c.how] || 0) + 1; return m; }, {})).map(([k, n]) => `${esc(k.replace("_", " "))} ${n}`).join(" · ");
   const ident = `<p class="sub">How creatives were identified: ${how}. "name" means Meta returned no media for the ad (for example a partnership ad hidden by its privacy check), so it is grouped by its name without the placement prefix and stage token.</p>`;
-  const errList = errs.length ? `<ul class="notes">${errs.map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}</ul>` : "";
+  const errList = (errs.length ? `<ul class="notes">${errs.map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}</ul>` : "")
+    + ((j.log || []).length ? `<details class="sub"><summary>Last run's steps</summary><ul class="notes">${j.log.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>` : "");
   let tie = "";
   if (D && D.dates && P.day_spend) {
     const fi = D.values && D.values.meta_spend, di = new Map(D.dates.map((d, i) => [d, i]));
@@ -479,10 +480,11 @@ function crHealth(P, D) {
       const theirs = i == null || !fi ? null : fi[i];
       if (theirs == null) continue;
       n++;
-      const diff = Math.abs(ours - theirs);
-      if (diff > worst) { worst = diff; worstDay = d; }
+      // within ₹100 or 0.5% of the day is the same number (Meta settles late spend in paise)
+      const diff = Math.abs(ours - theirs), allowed = Math.max(100, 0.005 * Math.abs(theirs));
+      if (diff > allowed && diff > worst) { worst = diff; worstDay = d; }
     }
-    tie = n ? `<div class="ck"><span class="spill ${worst < 1 ? "ok" : "late"}"><i></i>${worst < 1 ? "Creative's Meta spend ties to the dashboard" : "Creative's Meta spend differs from the dashboard"}</span><span class="why">${n} days compared; largest daily difference ${esc(mFormat("currency", worst))}${worst >= 1 && worstDay ? ` on ${esc(worstDay)}` : ""}. Both pulls read the same two accounts; a difference usually means one of them ran before Meta settled the day.</span></div>` : "";
+    tie = n ? `<div class="ck"><span class="spill ${worst < 1 ? "ok" : "late"}"><i></i>${worst < 1 ? "Creative's Meta spend ties to the dashboard" : "Creative's Meta spend differs from the dashboard"}</span><span class="why">${n} days compared${worst >= 1 && worstDay ? `; largest daily difference ${esc(mFormat("currency", worst))} on ${esc(worstDay)}` : ", all within ₹100 or 0.5% a day"}. Both pulls read the same two accounts; a difference usually means one of them ran before Meta settled the day.</span></div>` : "";
   }
   return run + errList + cover + ident + tie;
 }

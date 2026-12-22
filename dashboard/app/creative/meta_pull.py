@@ -156,6 +156,7 @@ def multi_get(cfg: dict, ids: list[str], params: dict, token: str, size: int = 5
     the bad ids are found and left out. Temporary errors still raise."""
     out: dict[str, dict] = {}
     refused: list[str] = []
+    reasons: list[str] = []
 
     def get(chunk: list[str]) -> None:
         try:
@@ -165,6 +166,8 @@ def multi_get(cfg: dict, ids: list[str], params: dict, token: str, size: int = 5
                 raise
             if len(chunk) == 1:
                 refused.append(chunk[0])
+                if len(reasons) < 3 and str(exc) not in reasons:
+                    reasons.append(str(exc))
                 return
             mid = len(chunk) // 2
             get(chunk[:mid])
@@ -176,7 +179,18 @@ def multi_get(cfg: dict, ids: list[str], params: dict, token: str, size: int = 5
 
     for i in range(0, len(ids), size):
         get(ids[i : i + size])
+        if len(refused) >= 20 and not out:
+            # the request itself is wrong (a field, the token's access), not
+            # a few bad ids: stop and say so rather than refuse them all
+            raise meta.MetaError(f"Meta refused every one of the first {len(refused)} ids: {reasons[0]}")
+    if refused and not out:
+        raise meta.MetaError(f"Meta refused all {len(refused)} ids: {reasons[0]}")
+    if reasons:
+        LAST_REFUSALS[:] = reasons
     return out, refused
+
+
+LAST_REFUSALS: list[str] = []
 
 
 def ads(token: str, cfg: dict, ad_ids: list[str]) -> dict[str, dict]:

@@ -133,7 +133,9 @@ def pull_objects(store, token: str, cfg: dict, days: dict[str, list], latest: dt
         store.put_json(OBJECTS, objects)
         put_bytes(store, f"raw/creative/{latest.isoformat()}/ads_{len(want)}.json.gz",
                   gzip.compress(json.dumps(got).encode()), "application/gzip")
-    log.append(f"objects: asked {len(want)}, have {len(objects['ads'])}")
+    with_media = sum(1 for o in objects["ads"].values() if o.get("creative"))
+    log.append(f"objects: asked {len(want)}, have {len(objects['ads'])} ({with_media} with their creative)"
+               + (f"; Meta refused some, e.g. {meta_pull.LAST_REFUSALS[0]}" if meta_pull.LAST_REFUSALS else ""))
     return objects
 
 
