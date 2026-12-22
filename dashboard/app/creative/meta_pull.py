@@ -7,6 +7,8 @@ number uses each ad set's own attribution setting, as on the other tabs.
 from __future__ import annotations
 
 import json
+import time
+import urllib.parse
 
 from .. import meta
 
@@ -150,43 +152,60 @@ def reach_by_ad(token: str, cfg: dict, account_id: str, since: str, until: str) 
 
 
 def multi_get(cfg: dict, ids: list[str], params: dict, token: str, size: int = 50) -> tuple[dict, list[str]]:
-    """({id: object}, [ids Meta refused]) for a ?ids= read. Meta fails the
-    whole request when one id is deleted or hidden from the token (e.g. a
-    partnership ad's creative), so a refused batch is split in halves until
-    the bad ids are found and left out. Temporary errors still raise."""
+    """({id: object}, [ids Meta refused]) for many objects by id, 50 to a
+    Graph batch request (the ?ids= read is retired from v26). Each id is
+    answered on its own, so a deleted or hidden one (e.g. a partnership ad's
+    creative) is just left out. Temporary failures are asked again; if they
+    persist, or Meta refuses the request outright, this raises."""
     out: dict[str, dict] = {}
     refused: list[str] = []
     reasons: list[str] = []
+    query = urllib.parse.urlencode(params)
 
-    def get(chunk: list[str]) -> None:
-        try:
-            body = meta._call(_base(cfg), {**params, "ids": ",".join(chunk), "access_token": token})
-        except meta.MetaError as exc:
-            if exc.transient:
-                raise
-            if len(chunk) == 1:
-                refused.append(chunk[0])
-                if len(reasons) < 3 and str(exc) not in reasons:
-                    reasons.append(str(exc))
-                return
-            mid = len(chunk) // 2
-            get(chunk[:mid])
-            get(chunk[mid:])
-            return
-        for k, o in (body or {}).items():
-            if isinstance(o, dict):
-                out[k] = o
+    def batch(chunk: list[str]) -> list[str]:
+        """Asks for one chunk; returns the ids worth asking again."""
+        reqs = [{"method": "GET", "relative_url": f"{i}?{query}"} for i in chunk]
+        body = meta._call(_base(cfg), {"access_token": token}, method="post",
+                          data={"batch": json.dumps(reqs), "include_headers": "false"})
+        if not isinstance(body, list):
+            raise meta.MetaError("Meta's batch answer was not a list")
+        again = []
+        for i, item in zip(chunk, body):
+            if not item:  # Meta timed this one out
+                again.append(i)
+                continue
+            try:
+                obj = json.loads(item.get("body") or "{}")
+            except ValueError:
+                obj = {}
+            if item.get("code") == 200 and isinstance(obj, dict) and "error" not in obj:
+                out[i] = obj
+                continue
+            err = meta._error(obj.get("error") or {"message": f"HTTP {item.get('code')}"})
+            if err.transient or (item.get("code") or 0) >= 500:
+                again.append(i)
+            else:
+                refused.append(i)
+                if len(reasons) < 3 and str(err) not in reasons:
+                    reasons.append(str(err))
+        return again
 
-    for i in range(0, len(ids), size):
-        get(ids[i : i + size])
+    for n in range(0, len(ids), size):
+        again = batch(ids[n : n + size])
+        for wait in meta.SHORT_WAITS:
+            if not again:
+                break
+            time.sleep(wait)
+            again = batch(again)
+        if again:
+            raise meta.MetaError(f"Meta kept failing {len(again)} ids as temporary", transient=True)
         if len(refused) >= 20 and not out:
             # the request itself is wrong (a field, the token's access), not
             # a few bad ids: stop and say so rather than refuse them all
             raise meta.MetaError(f"Meta refused every one of the first {len(refused)} ids: {reasons[0]}")
     if refused and not out:
         raise meta.MetaError(f"Meta refused all {len(refused)} ids: {reasons[0]}")
-    if reasons:
-        LAST_REFUSALS[:] = reasons
+    LAST_REFUSALS[:] = reasons
     return out, refused
 
 

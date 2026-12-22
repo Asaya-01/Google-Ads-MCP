@@ -78,7 +78,7 @@ def _error(err: dict) -> MetaError:
 
 
 def _call(
-    url: str, params: dict | None, method: str = "get", waits: tuple = None
+    url: str, params: dict | None, method: str = "get", waits: tuple = None, data: dict | None = None
 ) -> dict:
     """One Graph API call. Asks again after a wait when Meta says the
     failure is temporary (HTTP 5xx or 429, or an error body Meta marks as
@@ -89,7 +89,8 @@ def _call(
         if attempt:
             time.sleep(waits[attempt - 1])
         try:
-            resp = requests.request(method, url, params=params, timeout=120)
+            extra = {"data": data} if data is not None else {}
+            resp = requests.request(method, url, params=params, timeout=120, **extra)
         except requests.RequestException as exc:
             # the exception text can carry the URL, token included: name
             # the kind of failure only

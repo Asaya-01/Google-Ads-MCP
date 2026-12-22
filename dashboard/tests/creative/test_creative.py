@@ -314,28 +314,42 @@ def test_features_on_turns_a_flag_on_for_one_service(monkeypatch):
     features._cache.update(at=0.0, flags=None)
 
 
-def test_a_refused_id_does_not_sink_its_batch(monkeypatch):
-    """Meta fails a whole ?ids= read over one hidden or deleted id: the
-    batch is split until that id is found, and the rest still come back."""
+def _batch_answer(data, answer):
+    reqs = json.loads(data["batch"])
+    ids = [r["relative_url"].split("?", 1)[0] for r in reqs]
+    assert all(r["method"] == "GET" for r in reqs)
+    return ids, [answer(i) for i in ids]
+
+
+def test_objects_come_by_graph_batch_and_a_refused_id_is_left_out(monkeypatch):
+    """Meta retired the ?ids= read (v26): objects come 50 to a batch
+    request, each id answered on its own, so a hidden or deleted one is
+    just left out; a temporary failure is asked again."""
     from app import meta
 
-    bad = {"c7", "c33"}
-    calls = []
+    bad, flaky, calls = {"c7", "c33"}, {"c12"}, []
 
-    def fake_call(url, params, *a, **k):
-        ids = params["ids"].split(",")
-        calls.append(len(ids))
-        if bad & set(ids):
-            raise meta.MetaError("(#100) Some of the aliases you requested do not exist")
-        return {i: {"id": i, "thumbnail_url": f"https://x/{i}.jpg"} for i in ids}
+    def answer(i):
+        if i in bad:
+            return {"code": 400, "body": json.dumps({"error": {"message": "Unsupported get request", "code": 100}})}
+        if i in flaky and calls.count(i) < 1:
+            calls.append(i)
+            return None
+        return {"code": 200, "body": json.dumps({"id": i, "thumbnail_url": f"https://x/{i}.jpg"})}
+
+    def fake_call(url, params, method="get", waits=None, data=None):
+        assert method == "post" and "ids" not in (params or {}) and "access_token" in params
+        ids, out = _batch_answer(data, answer)
+        assert len(ids) <= 50
+        return out
 
     monkeypatch.setattr(meta, "_call", fake_call)
+    monkeypatch.setattr(meta_pull.time, "sleep", lambda s: None)
     ids = [f"c{i}" for i in range(60)]
     urls, refused = meta_pull.thumbnails("tok", CFG, ids)
     assert set(urls) == set(ids) - bad and sorted(refused) == ["c33", "c7"]
-    assert len(calls) < 30  # halves, not one call per id
 
-    def temporary(url, params, *a, **k):
+    def temporary(url, params, method="get", waits=None, data=None):
         raise meta.MetaError("Service temporarily unavailable", transient=True)
 
     monkeypatch.setattr(meta, "_call", temporary)
@@ -377,8 +391,10 @@ def test_thumbnails_biggest_spend_first_skipping_hidden(tmp_path, monkeypatch):
 def test_a_request_meta_refuses_outright_is_an_error_not_silence(monkeypatch):
     from app import meta
 
-    def wrong_field(url, params, *a, **k):
-        raise meta.MetaError("(#100) Tried accessing nonexisting field (code 100)")
+    def wrong_field(url, params, method="get", waits=None, data=None):
+        _, out = _batch_answer(data, lambda i: {"code": 400, "body": json.dumps(
+            {"error": {"message": "(#100) Tried accessing nonexisting field", "code": 100}})})
+        return out
 
     monkeypatch.setattr(meta, "_call", wrong_field)
     with pytest.raises(meta.MetaError, match="refused every one"):
