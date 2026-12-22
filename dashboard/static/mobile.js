@@ -44,6 +44,7 @@
       // a value or reason that only says more on hover; links, buttons and
       // rows that do something on click keep doing it
       const t = e.target.closest("#main [title], .bar [title]");
+      if (t && t.hasAttribute("data-opens")) { close(); return; } // the tap already opens its details
       const acts = e.target.closest("a, button, select, input, label, summary, [data-open], [data-awgeo], tr[data-k], .clickable");
       if (t && !acts && t.title && t.title.length > 2) { open(t.title); return; }
       close();

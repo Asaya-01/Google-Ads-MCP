@@ -20,6 +20,7 @@ Overview uses the shared date bar, comparison and BAU / Sale switch. On first op
 - **Group by:** Creative (default) or Ad.
 - **Filters:** chips (`Spend > 1` by default), "+ Add filter" on spend, impressions, purchases, ROAS, CTR, hook rate, name or campaign (contains / doesn't contain).
 - **Grid cards:** thumbnail, format, quadrant (with the reason on hover), fatigue flame, "Active in X/Y ads", age, stages, metrics with %Δ, spend sparkline. Click a card for the detail panel: every metric, copy and copy variants, the other stages and accounts it runs in, and its ads with a link to Ads Manager.
+- **Play:** the play button on a video card (and in its detail panel) plays the ad. `/api/creative/play/<ad id>` asks Meta at that moment: the video file when the token may read it, else Meta's own ad preview (Facebook feed, Instagram feed or Story). Nothing is stored; the signed links are kept in memory for 15 minutes.
 - **Table:** thumbnail, trend line, heatmap per column, sortable headers. Sorting by a rate hides not-judged creatives unless "Show not-judged" is ticked.
 - **Scatter:** one per account + stage (Top Funnel: per campaign), spend × ROAS (or cost per result), with the target line and the spend split drawn in.
 - **Format table:** columns can be switched off and dragged into a new order (kept per browser). Top Funnel shows cost per ATC / LPV / ThruPlay instead of ROAS, each only from its own goal's campaigns.
@@ -30,12 +31,12 @@ Overview uses the shared date bar, comparison and BAU / Sale switch. On first op
 - **Job:** `python -m app.creative.job` (Cloud Run job `asaya-d2c-creative`, 07:34 and 13:34 IST). Each run, each step on its own (one failing step never stops the rest):
   1. ad × day insights for the last 7 days plus up to 21 missing days of the 90-day history → `cache/creative/meta/<day>.json` (raw responses gzipped under `raw/creative/<run date>/`);
   2. ad objects with their creative (video id, image hash, asset feed, product set, copy) for new and recently active ads → `cache/creative/objects.json`;
-  3. thumbnails (480 px), up to 300 new ones a run → `cache/creative/thumbs/<creative id>.jpg`;
+  3. thumbnails (480 px), up to 600 new ones a run, biggest spend first → `cache/creative/thumbs/<creative id>.jpg`;
   4. unique reach per ad over 7 / 14 / 30 days → `cache/creative/reach.json`;
   5. age, gender, placement and device breakdowns for the last 30 days → `cache/creative/breakdowns/` (used from Phase 2);
   6. `pages/creative.json` and `status/creative.json`.
 - **Meta reads:** read-only, allowlisted accounts only, through the same retry / day-by-day / background-report path as the D2C pull (`app/meta.py`). No attribution window is sent, so numbers use each ad set's own setting (shown in the header, e.g. "7-day click, 1-day view, 1-day engaged view").
-- **Web service:** `/api/creative/view` sums the picked days and places the quadrants (`app/creative/engine.py`) on each request; `/api/creative/thumb/<id>` serves thumbnails; `/api/creative/reports` stores Custom Reports. All three need the flag on and a signed-in allowlisted user.
+- **Web service:** `/api/creative/view` sums the picked days and places the quadrants (`app/creative/engine.py`) on each request; `/api/creative/thumb/<id>` serves thumbnails; `/api/creative/reports` stores Custom Reports. `/api/creative/play/<ad id>` finds an ad's video. All need the flag on and a signed-in allowlisted user.
 - **No AI in Phase 1.** Every number comes from the computed tables.
 
 ## What it never touches

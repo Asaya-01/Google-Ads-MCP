@@ -225,15 +225,72 @@ function crWhy(it) {
 const crThumb = (c, cls = "") => (c.thumb ? `<img class="cr-thumb ${cls}" loading="lazy" alt="" src="${embedded ? "" : "/api/creative/thumb/" + encodeURIComponent(c.thumb)}">` : `<span class="cr-thumb none ${cls}">${esc((c.format || "?").slice(0, 3))}</span>`);
 const crAge = (launch) => { if (!launch) return null; const d = Math.floor((Date.now() - new Date(launch).getTime()) / 864e5); return d < 0 ? null : d; };
 
+// a video creative's play button; `it` plays through its biggest ad
+const crPlayBtn = (it, c, name) => {
+  const ad = it.top_ad || it.ads[0];
+  return embedded || c.format !== "Video" || !ad ? "" : `<button type="button" class="cr-play" data-play="${esc(ad)}" data-name="${esc(name)}" aria-label="Play ${esc(name)}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
+};
+
+const CR_PLAY_FMT = [["feed", "Facebook feed"], ["instagram", "Instagram feed"], ["story", "Story"]];
+let crPlaySeq = 0;
+function crPlayClose() { crPlaySeq++; const m = document.getElementById("cr-player"); if (m) { const back = m._from; m.remove(); if (back && back.isConnected) back.focus(); } }
+
+async function crPlay(adId, name, from) {
+  crPlayClose();
+  const m = document.createElement("div");
+  m.id = "cr-player"; m._from = from;
+  const a = crIndex(CR.page).ad.get(adId) || {};
+  const ads = a.account ? `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${encodeURIComponent(a.account.replace("act_", ""))}&selected_ad_ids=${encodeURIComponent(adId)}` : "";
+  m.innerHTML = `<div class="cr-pscrim"></div><div class="cr-pbox" role="dialog" aria-modal="true" aria-label="${esc(name)}"><div class="cr-phead"><h3>${esc(name)}</h3><button type="button" class="cr-px" aria-label="Close">×</button></div><div class="cr-pbody"></div><div class="cr-pfoot"></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector(".cr-pscrim").addEventListener("click", crPlayClose);
+  m.querySelector(".cr-px").addEventListener("click", crPlayClose);
+  m.querySelector(".cr-px").focus();
+  const body = m.querySelector(".cr-pbody"), foot = m.querySelector(".cr-pfoot");
+  const link = ads ? `<a href="${esc(ads)}" target="_blank" rel="noopener">Open in Ads Manager</a>` : "";
+  const load = async (fmt) => {
+    const seq = ++crPlaySeq;
+    body.innerHTML = '<p class="cr-pmsg">Loading the video from Meta…</p>';
+    let d;
+    try {
+      const r = await fetch(`/api/creative/play/${encodeURIComponent(adId)}${fmt ? `?fmt=${fmt}` : ""}`, { credentials: "same-origin" });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    } catch (e) {
+      if (seq !== crPlaySeq) return;
+      body.innerHTML = `<p class="cr-pmsg">Can't play this video: ${esc(e.message)}</p>`;
+      foot.innerHTML = link;
+      return;
+    }
+    if (seq !== crPlaySeq) return; // closed, or another one opened meanwhile
+    if (d.kind === "video") {
+      const v = document.createElement("video");
+      v.controls = true; v.autoplay = true; v.playsInline = true; v.src = d.url;
+      v.addEventListener("error", () => { if (seq === crPlaySeq) load("feed"); });
+      body.replaceChildren(v);
+      foot.innerHTML = link;
+      return;
+    }
+    const f = document.createElement("iframe");
+    f.src = d.url; f.title = name; f.allow = "autoplay; fullscreen; encrypted-media"; f.allowFullscreen = true;
+    f.style.width = `${Math.max(340, d.width || 0)}px`;
+    f.style.height = `${Math.max(600, d.height || 0)}px`;
+    body.replaceChildren(f);
+    foot.innerHTML = `<div class="seg" role="group" aria-label="Placement">${CR_PLAY_FMT.map(([k, l]) => `<button type="button" data-pf="${k}" aria-pressed="${k === d.format}">${l}</button>`).join("")}</div><p class="sub">Meta's ad preview: press play inside it. ${link}</p>`;
+    foot.querySelectorAll("[data-pf]").forEach((b) => b.addEventListener("click", () => load(b.dataset.pf)));
+  };
+  load("");
+}
+
 function crCard(it) {
   const u = CR.v.units[it.unit], k = crMetricOf(u), { c, name } = crInfo(it);
   const stages = [...new Set(CR.v.items.filter((x) => x.key === it.key && CR.v.units[x.unit].account === u.account).map((x) => { const xu = CR.v.units[x.unit]; return xu.goal ? xu.goal.toUpperCase() : xu.stage; }))];
   const age = crAge(it.launch);
   const met = [["spend", it.s.spend, it.ps?.spend], [k, it.m[k], it.pm?.[k]], u.goal ? ["results", it.m.results, it.pm?.results] : ["cpa", it.m.cpa, it.pm?.cpa], ["ctr", it.m.ctr, it.pm?.ctr], ["hook", it.m.hook, it.pm?.hook]];
   return `<article class="cr-card" data-item="${esc(it.key)}" data-unit="${esc(it.unit)}" tabindex="0">
-    <div class="cr-media">${crThumb(c)}<span class="cr-fmt">${esc(c.format || "?")}</span></div>
+    <div class="cr-media">${crThumb(c)}<span class="cr-fmt">${esc(c.format || "?")}</span>${crPlayBtn(it, c, name)}</div>
     <div class="cr-cb"><div class="cr-badges">${crQBadge(it)}${crFlame(it)}</div>
-    <h3 title="${esc(name)}">${esc(name)}</h3>
+    <h3 title="${esc(name)}" data-opens>${esc(name)}</h3>
     <p class="sub">${CR.v.group_by === "ad" ? "" : `Active in ${it.ads.length}/${c.ads || it.ads.length} ads · `}${age == null ? "" : `${age} d old · `}${stages.map((s) => `<span class="cr-stage">${esc(s)}</span>`).join(" ")}</p>
     <dl class="cr-met">${met.map(([mk, v, p]) => `<div><dt>${esc(CR_M[mk][0])}</dt><dd>${crFmt(mk, v, true)} ${mk === "spend" ? "" : crDelta(mk, v, p)}</dd></div>`).join("")}</dl>
     ${crSpark(it.daily && it.daily.spend)}</div></article>`;
@@ -259,7 +316,7 @@ function crTable(list, u0) {
   const head = `<tr><th class="text" scope="col">Creative</th><th class="text" scope="col">Quadrant</th><th scope="col">Trend</th>${cols.map((k) => `<th scope="col"><button type="button" class="cr-sort" data-sort="${k}" aria-pressed="${CR.sort === k}">${esc(CR_M[k][0])}${CR.sort === k ? (CR.desc ? " ↓" : " ↑") : ""}</button></th>`).join("")}<th scope="col"><button type="button" class="cr-sort" data-sort="launch">Launched${CR.sort === "launch" ? (CR.desc ? " ↓" : " ↑") : ""}</button></th></tr>`;
   const body = list.slice(0, CR.limit).map((it) => {
     const { c, name } = crInfo(it);
-    return `<tr data-item="${esc(it.key)}" data-unit="${esc(it.unit)}"><td class="text cr-name">${crThumb(c, "sm")}<span><span class="cr-n" title="${esc(name)}">${esc(name)}</span><br><span class="sub">${esc(CR.v.units[it.unit].label)} · ${esc(c.format || "?")}</span></span></td><td class="text">${crQBadge(it)}${crFlame(it)}</td><td>${crSpark(it.daily && it.daily.spend, 70, 18)}</td>${cols.map((k) => `<td${crHeat(all[k], val(it, k), CR_M[k][2])}>${crFmt(k, val(it, k))}${k === "spend" || k === "freq" ? "" : `<br>${crDelta(k, val(it, k), pval(it, k))}`}</td>`).join("")}<td>${it.launch ? esc(it.launch.slice(0, 10)) : "–"}</td></tr>`;
+    return `<tr data-item="${esc(it.key)}" data-unit="${esc(it.unit)}"><td class="text cr-name">${crThumb(c, "sm")}<span><span class="cr-n" title="${esc(name)}" data-opens>${esc(name)}</span><br><span class="sub">${esc(CR.v.units[it.unit].label)} · ${esc(c.format || "?")}</span></span></td><td class="text">${crQBadge(it)}${crFlame(it)}</td><td>${crSpark(it.daily && it.daily.spend, 70, 18)}</td>${cols.map((k) => `<td${crHeat(all[k], val(it, k), CR_M[k][2])}>${crFmt(k, val(it, k))}${k === "spend" || k === "freq" ? "" : `<br>${crDelta(k, val(it, k), pval(it, k))}`}</td>`).join("")}<td>${it.launch ? esc(it.launch.slice(0, 10)) : "–"}</td></tr>`;
   }).join("");
   return `<div class="table-wrap cr-tbl"><table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${cols.length + 4}" class="text na">No creatives match.</td></tr>`}</tbody></table></div>`;
 }
@@ -334,7 +391,7 @@ function crDetail(it) {
   const val = (m) => (m in it.m && m !== "spend" ? it.m[m] : it.s[{ atc: "atc", lpv: "lpv" }[m] || m]);
   const pval = (m) => (m in (it.pm || {}) && m !== "spend" ? it.pm[m] : it.ps ? it.ps[m] : null);
   return `<div class="cr-detail" role="dialog" aria-label="${esc(name)}"><button type="button" class="cr-x" aria-label="Close">×</button>
-    <div class="cr-dhead">${crThumb(c, "lg")}<div><h3>${esc(name)}</h3><p>${crQBadge(it)} ${crFlame(it)}</p><p class="sub">${esc(crWhy(it))}</p>${it.fatigue && it.fatigue.length ? `<p class="sub">Fatigue: frequency ${crFmt("freq", it.freq)}; ${esc(it.fatigue.join(", "))} against the comparison.</p>` : ""}</div></div>
+    <div class="cr-dhead"><span class="cr-dmedia">${crThumb(c, "lg")}${crPlayBtn(it, c, name)}</span><div><h3>${esc(name)}</h3><p>${crQBadge(it)} ${crFlame(it)}</p><p class="sub">${esc(crWhy(it))}</p>${it.fatigue && it.fatigue.length ? `<p class="sub">Fatigue: frequency ${crFmt("freq", it.freq)}; ${esc(it.fatigue.join(", "))} against the comparison.</p>` : ""}</div></div>
     <dl class="cr-met wide">${mm.map(([m]) => `<div><dt>${esc(CR_M[m][0])}</dt><dd>${crFmt(m, val(m))} ${m === "spend" ? "" : crDelta(m, val(m), pval(m))}</dd></div>`).join("")}<div><dt>Frequency (7d)</dt><dd>${crFmt("freq", it.freq)}</dd></div>${it.hook_score != null ? `<div><dt>Hook score</dt><dd>${it.hook_score}/100</dd></div>` : ""}</dl>
     ${c.body || c.title ? `<h4>Copy</h4><p class="cr-copy">${c.title ? `<b>${esc(c.title)}</b><br>` : ""}${esc(c.body || "")}</p><p class="sub">${c.cta ? `CTA ${esc(c.cta.replace(/_/g, " ").toLowerCase())} · ` : ""}${c.variants > 1 ? `${c.variants} copy variants (Advantage+ creative)` : "one copy"}${c.partnership ? " · partnership ad" : ""}</p>` : ""}
     ${c.hidden ? '<p class="sub">Meta hides this creative\'s media from the API (partnership privacy check); it is grouped by its ad name.</p>' : ""}
@@ -411,6 +468,7 @@ function crBind(host, P, c, g, shown) {
     th.addEventListener("dragover", (ev) => ev.preventDefault());
     th.addEventListener("drop", (ev) => { ev.preventDefault(); const to = th.dataset.fcol; if (!drag || drag === to) return; const cols = [...host.querySelectorAll("th[data-fcol]")].map((x) => x.dataset.fcol).filter((x) => x !== drag); cols.splice(cols.indexOf(to), 0, drag); const all = CR.page.accounts[CR.acct].role === "top_funnel" ? CR_FCOLS_TF : CR_FCOLS; CR.fcols = [...(CR.fcols || []).filter((x) => !all.includes(x)), ...cols]; crSave(); again(); });
   });
+  host.querySelectorAll("[data-item]").forEach((el) => el.querySelector("[data-play]")?.addEventListener("click", (ev) => { const b = ev.currentTarget; crPlay(b.dataset.play, b.dataset.name, b); }));
   const open = (el) => {
     const key = el.dataset.item, unit = el.dataset.unit;
     const it = CR.v.items.find((x) => x.key === key && x.unit === unit);
@@ -421,10 +479,11 @@ function crBind(host, P, c, g, shown) {
     const close = () => { d.innerHTML = ""; };
     d.querySelector(".cr-x").addEventListener("click", close);
     d.querySelector(".cr-scrim").addEventListener("click", close);
+    d.querySelector("[data-play]")?.addEventListener("click", (ev) => { const b = ev.currentTarget; crPlay(b.dataset.play, b.dataset.name, b); });
     d.querySelector(".cr-x").focus();
   };
-  host.querySelectorAll("[data-item]").forEach((el) => { el.addEventListener("click", (ev) => { if (!ev.target.closest("a,button")) open(el); }); el.addEventListener("keydown", (ev) => { if (ev.key === "Enter") open(el); }); });
-  if (!CR.escBound) { CR.escBound = true; document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; } }); window.addEventListener("hashchange", () => { const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; }); }
+  host.querySelectorAll("[data-item]").forEach((el) => { el.addEventListener("click", (ev) => { if (!ev.target.closest("a,button")) open(el); }); el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.target.closest("a,button")) open(el); }); });
+  if (!CR.escBound) { CR.escBound = true; document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (document.getElementById("cr-player")) { crPlayClose(); return; } const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; } }); window.addEventListener("hashchange", () => { crPlayClose(); const d = document.getElementById("cr-drawer"); if (d) d.innerHTML = ""; }); }
   crReportsBind(again);
 }
 

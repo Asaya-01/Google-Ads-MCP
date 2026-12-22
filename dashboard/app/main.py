@@ -784,6 +784,27 @@ def creative_thumb(creative_id: str, user: str = Depends(current_user)):
     return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.get("/api/creative/play/{ad_id}")
+def creative_play(ad_id: str, fmt: str | None = None, user: str = Depends(current_user)):
+    """Where an ad's video plays from (app/creative/play.py). Only ads in
+    the Creative data can be asked for."""
+    _creative_on()
+    from . import meta
+    from .creative import play
+
+    ad = next((a for a in (creative_page() or {}).get("ads", []) if a["id"] == ad_id), None)
+    if ad is None or (fmt is not None and fmt not in play.FORMATS):
+        raise HTTPException(404, "No such ad in the Creative data")
+    cfg = settings.config()
+    token = secrets.get_secret(cfg["meta"]["token_secret"])
+    if not token:
+        raise HTTPException(503, "The Meta token could not be read")
+    try:
+        return play.resolve(cfg, token, ad, fmt)
+    except meta.MetaError as exc:
+        raise HTTPException(502, f"Meta did not return this ad's video: {exc}"[:400])
+
+
 @app.api_route("/api/creative/reports", methods=["GET", "POST"])
 @app.api_route("/api/creative/reports/{rid}", methods=["PATCH", "DELETE"])
 async def creative_reports(request: Request, rid: str | None = None, user: str = Depends(current_user)):

@@ -399,3 +399,80 @@ def test_a_request_meta_refuses_outright_is_an_error_not_silence(monkeypatch):
     monkeypatch.setattr(meta, "_call", wrong_field)
     with pytest.raises(meta.MetaError, match="refused every one"):
         meta_pull.ads("tok", CFG, [str(i) for i in range(200)])
+
+
+def test_play_uses_the_file_then_metas_preview(monkeypatch):
+    from app import meta
+    from app.creative import play
+
+    ad = {"id": "11", "ckey": "v:777"}
+    asked, source = [], {"source": "https://video.xx.fbcdn.net/v/a.mp4?x=1"}
+    frame = '<iframe src="https://business.facebook.com/ads/api/preview_iframe.php?d=AB&amp;t=CD" width="335" height="450" allow="autoplay"></iframe>'
+
+    def fake_call(url, params, method="get", waits=None, data=None):
+        asked.append((url.rsplit("v24.0/", 1)[1], params.get("ad_format")))
+        if url.endswith("/previews"):
+            return {"data": [{"body": frame}]}
+        if source is None:
+            raise meta.MetaError("(#10) no permission")
+        return source
+
+    monkeypatch.setattr(meta, "_call", fake_call)
+    play._cache.clear()
+    assert play.resolve(CFG, "tok", ad) == {"kind": "video", "url": "https://video.xx.fbcdn.net/v/a.mp4?x=1"}
+    play.resolve(CFG, "tok", ad)
+    assert asked == [("777", None)]  # the second press is answered from memory
+
+    source, want = None, {"kind": "preview", "format": "feed", "width": 335, "height": 450,
+                          "url": "https://business.facebook.com/ads/api/preview_iframe.php?d=AB&t=CD"}
+    play._cache.clear()
+    assert play.resolve(CFG, "tok", ad) == want  # Meta keeps the file: its preview plays
+    asked.clear()
+    assert play.resolve(CFG, "tok", {"id": "12", "ckey": "n:hidden"})["kind"] == "preview"
+    assert play.resolve(CFG, "tok", ad, "story")["format"] == "story"
+    assert asked == [("12/previews", "MOBILE_FEED_STANDARD"), ("11/previews", "INSTAGRAM_STORY")]
+
+    frame = '<iframe src="https://evil.example/facebook.com"></iframe>'
+    play._cache.clear()
+    with pytest.raises(meta.MetaError):
+        play.resolve(CFG, "tok", ad)
+    play._cache.clear()
+
+
+def test_play_route_only_serves_ads_in_the_creative_data(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import features, main, meta
+    from app.creative import play
+
+    store = LocalStore(str(tmp_path))
+    store.put_json("pages/creative.json", _page())
+    monkeypatch.setattr(main, "store", lambda: store)
+    monkeypatch.setenv("SECRET_" + CFG["meta"]["token_secret"].upper().replace("-", "_"), "tok-secret")
+    main.secrets.get_secret.cache_clear()
+    main._creative_cache.update(at=0.0, page=None)
+    features._cache.update(at=0.0, flags=None)
+    main.app.dependency_overrides[main.current_user] = lambda: "someone@example.com"
+    try:
+        c = TestClient(main.app)
+        assert c.get("/api/creative/play/1A").status_code == 404  # flag off
+        store.put_json("config/flags.json", {"creative": True})
+        features._cache.update(at=0.0, flags=None)
+        monkeypatch.setattr(play, "resolve", lambda cfg, token, ad, fmt: {"kind": "video", "url": ad["id"]})
+        assert c.get("/api/creative/play/1A").json() == {"kind": "video", "url": "1A"}
+        assert c.get("/api/creative/play/999").status_code == 404
+        assert c.get("/api/creative/play/1A?fmt=other").status_code == 404
+
+        def refuse(*a):
+            raise meta.MetaError("no preview (code 100)")
+
+        monkeypatch.setattr(play, "resolve", refuse)
+        r = c.get("/api/creative/play/1A")
+        assert r.status_code == 502 and "code 100" in r.json()["detail"] and "tok-secret" not in r.text
+        main.app.dependency_overrides.clear()
+        assert c.get("/api/creative/play/1A").status_code == 401  # signed in only
+    finally:
+        main.app.dependency_overrides.clear()
+        main.secrets.get_secret.cache_clear()
+        features._cache.update(at=0.0, flags=None)
+        main._creative_cache.update(at=0.0, page=None)
