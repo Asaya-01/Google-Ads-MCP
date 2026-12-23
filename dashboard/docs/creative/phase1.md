@@ -10,8 +10,8 @@ A **Creative** entry after *Marketing*, with sub-tabs (`#creative?sub=…`):
 |---|---|---|
 | Overview | 1 | Format table, each creative's quadrant in a grid / table / scatter, group summary (lines, concentration, Bleeding ₹), dimension pivot, Custom Reports |
 | Elemental, Audience | 2 | see [phase2.md](phase2.md) |
-| Competitor | 3 | placeholder |
-| Launch Decay | 4 | placeholder |
+| Competitor | 3 | built, see [phase3.md](phase3.md) |
+| Launch Decay | 4 | built, see [phase3.md](phase3.md) |
 
 Overview uses the shared date bar, comparison and BAU / Sale switch. On first opening it picks the kind of day the window ends on (like-for-like); "All days" still works and shows a "Mixes sale and BAU days" warning.
 
@@ -44,7 +44,7 @@ Overview uses the shared date bar, comparison and BAU / Sale switch. On first op
 - The live service `asaya-d2c-dashboard` (the script deploys a separate `asaya-d2c-dashboard-creative`).
 - The refresh, live, retention and plus jobs.
 - `cache/meta/`, and every page the D-1, Marketing or Today tabs read. It writes only under `cache/creative/`, `raw/creative/`, `pages/creative.json` and `status/creative.json` (a test checks the code for other paths).
-- BigQuery (nothing in Phase 1; the `dashboard_creative` dataset arrives with competitor snapshots in Phase 3).
+- BigQuery (nothing in Phase 1; competitor snapshots later went to append-only bucket files instead, see phase3.md).
 - Google Ads, and any write to Meta.
 
 ## Setup (once)

@@ -81,7 +81,7 @@ function crScope(P, extra) {
     <label class="cr-sel">Stage <select id="cr-unit" ${embedded ? "disabled" : ""}><option value="all">All ${units.length > 1 ? `(${units.length})` : ""}</option>${units.map((u) => `<option value="${esc(u.key)}" ${u.key === CR.unit ? "selected" : ""}>${esc(u.label)}${u.goal ? ` (${u.goal.toUpperCase()})` : ""}</option>`).join("")}</select></label>${extra}</div></div>`;
 }
 function crScopeBind(host, again) {
-  host.querySelector("#cr-acct").addEventListener("click", (e) => { const b = e.target.closest("button[data-acct]"); if (b && b.dataset.acct !== CR.acct) { CR.acct = b.dataset.acct; CR.unit = "all"; CR.aud.ckey = null; CR.el.metric = null; CR.aud.metric = null; again(); } });
+  host.querySelector("#cr-acct").addEventListener("click", (e) => { const b = e.target.closest("button[data-acct]"); if (b && b.dataset.acct !== CR.acct) { CR.acct = b.dataset.acct; CR.unit = "all"; CR.aud.ckey = null; CR.el.metric = null; CR.aud.metric = null; CR.dc.metric = null; again(); } });
   host.querySelector("#cr-unit").addEventListener("change", (e) => { CR.unit = e.target.value; again(); });
 }
 const crMetricSel = (d, id) => `<label class="cr-sel">Judge by <select id="${id}" ${embedded ? "disabled" : ""}>${d.metrics.map((m) => `<option value="${m}" ${m === d.metric ? "selected" : ""}>${esc(CR_M[m][0])}</option>`).join("")}</select></label>`;

@@ -14,7 +14,9 @@ Each run, read-only on the allowlisted Meta accounts:
   3. the audience breakdowns (age, gender, placement, device) for the
      trailing days and missing days of the last breakdown_days;
   4. unique reach per ad over the last 7 / 14 / 30 days;
-  5. pages/creative.json, pages/creative_audience.json (the breakdowns), and
+  5. the followed competitors' ads, when Meta's ads_archive gives them (tried
+     weekly; otherwise they arrive by upload, see competitors.py);
+  6. pages/creative.json, pages/creative_audience.json (the breakdowns), and
      status/creative.json for Data health.
 It never touches cache/meta/, the other pages, or the other jobs.
 """
@@ -34,7 +36,7 @@ import requests
 
 from .. import secrets, settings
 from ..store import default_store
-from . import audience, build, meta_pull
+from . import audience, build, competitors, meta_pull
 
 IST = ZoneInfo("Asia/Kolkata")
 DAY_PATH = "cache/creative/meta/{}.json"
@@ -273,6 +275,7 @@ def run(store=None, now: dt.datetime | None = None, only_rebuild: bool = False) 
                                                     load_days(store, cfg, latest))),
                 ("reach", lambda: pull_reach(store, token, cfg, latest, log)),
                 ("breakdowns", lambda: pull_breakdowns(store, token, cfg, latest, log)),
+                ("competitors", lambda: competitors.job_step(store, token, cfg, now, log)),
             ]
             for name, step in steps:
                 try:

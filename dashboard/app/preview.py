@@ -74,10 +74,11 @@ def creative_views(page: dict) -> dict:
     return out
 
 
-def creative_extra(page: dict, views: dict, aud: dict | None, index: dict | None) -> dict:
-    """The tags, the Elemental and the Audience answers for the preview's
-    windows: every account, all stages, each section's own metric."""
-    from .creative import audience, elemental, tags
+def creative_extra(page: dict, views: dict, aud: dict | None, index: dict | None, ledger: dict | None = None) -> dict:
+    """The tags and the Elemental, Audience and Launch Decay answers for the
+    preview's windows: every account, all stages, each section's own metric.
+    ledger: the competitors' ads (creative/competitors/ledger.json)."""
+    from .creative import audience, competitors, decay, elemental, tags
 
     cfg = settings.config()
     ccfg = cfg["creative"]
@@ -88,6 +89,9 @@ def creative_extra(page: dict, views: dict, aud: dict | None, index: dict | None
         "tags": {k: {d: [t["value"], t["source"], t["confidence"]] for d, t in row.items()} for k, row in tg.items()},
         "evidence": {}, "na": None}}
     packed = audience.pack(aud) if aud else None
+    out["creative_competitors"] = competitors.view(ledger, ccfg)
+    quads = decay.quadrant_days(page, ccfg)
+    out["creative_decay"] = {}
     for key, v in views.items():
         group, cur, prev = key.split("|")
         if group != "creative":
@@ -96,6 +100,8 @@ def creative_extra(page: dict, views: dict, aud: dict | None, index: dict | None
             for media in ("Video", "Image"):
                 for sec in ccfg["tags"]["sections"]:
                     out["creative_elemental"][f"{a}|{media}|{sec}|{cur}"] = elemental.compute(page, v, tg, ccfg, a, media=media, section=sec)
+            out["creative_decay"][f"{a}|{cur}"] = {**decay.compute(page, a), "cohorts": decay.cohorts(page, quads, a),
+                                                   "cut": decay.cut_list(page, v, a)}
             if packed:
                 out["creative_audience"][f"{a}|{cur}"] = audience.compute(packed, page, ccfg, a, cur.split(","), prev.split(",") if prev else [])
     return out
@@ -206,7 +212,8 @@ def main(argv: list[str] | None = None) -> int:
             return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
         extra.update(creative_extra(cpage, extra["creative_views"], beside("creative_audience.json"),
-                                    beside("../cache/creative/enrich.json")))
+                                    beside("../cache/creative/enrich.json"),
+                                    beside("../creative/competitors/ledger.json")))
         pages["creative"] = {k: v for k, v in cpage.items() if k not in ("rows", "reach")}
     render(pages, status, args.out, census, extra)
     print(f"Wrote {args.out}")

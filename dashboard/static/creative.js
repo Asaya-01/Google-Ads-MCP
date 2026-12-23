@@ -11,7 +11,6 @@ const CR = {
   tg: null, el: { media: "Video", section: "mix", metric: null }, aud: { metric: null, ckey: null }, // creative_elements.js
 };
 const CR_SUBS = [["overview", "Overview"], ["elemental", "Elemental"], ["audience", "Audience"], ["decay", "Launch Decay"], ["competitor", "Competitor"]];
-const CR_LATER = { decay: "Phase 4", competitor: "Phase 3" };
 const CR_QUADS = ["Winner", "Scale", "Bleeding", "Retire", "Learning", "Not enough data"];
 const CR_QCLS = { Winner: "q-win", Scale: "q-scale", Bleeding: "q-bleed", Retire: "q-retire", Learning: "q-learn", "Not enough data": "q-nd" };
 // label, format, direction (higher | lower | neutral)
@@ -512,8 +511,11 @@ R.creative = (page) => {
   const nav = `<nav class="subtabs" aria-label="Creative views">${CR_SUBS.map(([k, l]) => `<a href="#creative${k === "overview" ? "" : "?sub=" + k}" ${sub === k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}${embedded ? "" : '<button type="button" class="cr-link cr-gear" id="cr-settings">Settings</button>'}</nav>`;
   rgTab("creative", ["creative"], nav, async () => {
     const host = document.getElementById("rg-body");
+    const on = document.querySelector(".subtabs [aria-current]"); // on a phone the row scrolls: show where we are
+    if (on) on.parentElement.scrollLeft = on.offsetLeft - on.parentElement.offsetLeft - 40;
     document.getElementById("cr-settings")?.addEventListener("click", () => crSettingsOpen(() => R.creative(page)));
-    if (CR_LATER[sub]) { host.innerHTML = `<section class="card"><h2>${esc(CR_SUBS.find((s) => s[0] === sub)?.[1] || sub)}</h2><p class="sub">Coming in ${esc(CR_LATER[sub] || "a later phase")} of the Creative build.</p></section>`; return; }
+    const failed = (e) => { if (state.tab === "creative" && host.isConnected) host.innerHTML = `<section class="card"><p class="na">Data unavailable: ${esc(e.message)}</p></section>`; };
+    if (sub === "competitor") { host.innerHTML = '<p class="empty">Loading the competitors\' ads…</p>'; try { await crCompetitor(host); } catch (e) { failed(e); } return; }
     const P = state.pages.creative || page;
     CR.page = P;
     if (!P || !P.dates || !P.dates.length) { host.innerHTML = '<section class="card"><p class="na">Data unavailable: the Creative job has not built its data yet. It runs at 07:30 and 13:30 IST.</p></section>'; return; }
@@ -529,8 +531,9 @@ R.creative = (page) => {
     if (!inData.length) { host.innerHTML = `<section class="card"><p class="na">Data unavailable: the Creative data covers ${esc(P.dates[0])} to ${esc(P.dates[P.dates.length - 1])}.</p></section>`; return; }
     host.innerHTML = '<p class="empty">Placing the creatives…</p>';
     await crTagsLoad();
-    if (sub === "elemental" || sub === "audience") {
-      try { CR.v = await crFetchView(g, "creative"); await (sub === "elemental" ? crElemental : crAudience)(host, P, c, g); } catch (e) { if (state.tab === "creative") host.innerHTML = `<section class="card"><p class="na">Data unavailable: ${esc(e.message)}</p></section>`; }
+    const draw = { elemental: crElemental, audience: crAudience, decay: crDecay }[sub];
+    if (draw) {
+      try { CR.v = await crFetchView(g, "creative"); await draw(host, P, c, g); } catch (e) { failed(e); }
       return;
     }
     if (CR.reports === null) await crReportsLoad();
@@ -570,5 +573,5 @@ function crHealth(P, D) {
     }
     tie = n ? `<div class="ck"><span class="spill ${worst < 1 ? "ok" : "late"}"><i></i>${worst < 1 ? "Creative's Meta spend ties to the dashboard" : "Creative's Meta spend differs from the dashboard"}</span><span class="why">${n} days compared${worst >= 1 && worstDay ? `; largest daily difference ${esc(mFormat("currency", worst))} on ${esc(worstDay)}` : ", all within ₹100 or 0.5% a day"}. Both pulls read the same two accounts; a difference usually means one of them ran before Meta settled the day.</span></div>` : "";
   }
-  return run + errList + cover + ident + tie + crEnrichHealth(P);
+  return run + errList + cover + ident + tie + crEnrichHealth(P) + crCompHealth(P);
 }

@@ -1419,6 +1419,22 @@
         {"brand": "Hyphen", "page": "Lets Hyphen", "page_id": "107238405785525"},
         {"brand": "Asaya", "page": "World of Asaya", "page_id": "100917882930246", "own": true}
       ],
+      "competitor_themes": [
+        {"term": "underarm", "label": "Underarm", "group": "product"},
+        {"term": "inner thigh", "label": "Inner thigh", "group": "product"},
+        {"term": "sunscreen", "label": "Sunscreen", "group": "product"},
+        {"term": "serum", "label": "Serum", "group": "product"},
+        {"term": "pigmentation", "label": "Pigmentation", "group": "claim"},
+        {"term": "tan", "label": "Tan removal", "group": "claim"},
+        {"term": "acne", "label": "Acne", "group": "claim"},
+        {"term": "strawberry skin", "label": "Strawberry skin", "group": "claim"},
+        {"term": "niacinamide", "label": "Niacinamide", "group": "claim"},
+        {"term": "dermatologist", "label": "Dermatologist", "group": "claim"},
+        {"term": "clinically", "label": "Clinically tested", "group": "claim"},
+        {"term": "sweat", "label": "Sweat", "group": "claim"},
+        {"term": "buy 1 get 1", "label": "Buy 1 get 1", "group": "offer"},
+        {"term": "buy 2", "label": "Buy 2 at a set price", "group": "offer"}
+      ],
       "ai": {
         "tagging_model": "claude-sonnet-5-5",
         "audit_model": "claude-opus-5-5",

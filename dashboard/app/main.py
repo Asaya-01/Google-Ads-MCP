@@ -889,6 +889,80 @@ async def creative_audience(request: Request, user: str = Depends(current_user))
                                          _days_of(body, "prev_days"), unit, body.get("metric"), ckey))
 
 
+_creative_quads: dict = {"key": None, "quads": None}
+
+
+@app.post("/api/creative/decay")
+async def creative_decay(request: Request, user: str = Depends(current_user)):
+    """The Launch Decay sub-tab (app/creative/decay.py). Body: {cur_days,
+    prev_days, account, unit, metric, window}. The cohorts use the whole kept
+    history; only the cut list follows the picked days."""
+    _creative_on()
+    from starlette.concurrency import run_in_threadpool
+
+    from .creative import decay
+
+    body = await _json_body(request)
+    pg = _creative_ready()
+    account, unit = _creative_scope(body, pg)
+    window = body.get("window") if body.get("window") in decay.WINDOWS else decay.WINDOWS[-1]
+    ccfg = creative_cfg()
+    key = (pg.get("generated_at"), json.dumps([ccfg["benchmarks_roas"], ccfg["gates"]], sort_keys=True))
+    if _creative_quads["key"] != key:
+        _creative_quads.update(quads=await run_in_threadpool(decay.quadrant_days, pg, ccfg), key=key)
+    v = _creative_view(pg, _days_of(body, "cur_days"), _days_of(body, "prev_days"), "creative")
+    return JSONResponse({**decay.compute(pg, account, unit, body.get("metric"), window),
+                         "cohorts": decay.cohorts(pg, _creative_quads["quads"], account, unit),
+                         "cut": decay.cut_list(pg, v, account, unit)})
+
+
+@app.get("/api/creative/competitors")
+def creative_competitors(user: str = Depends(current_user)):
+    """The Competitor sub-tab (app/creative/competitors.py)."""
+    _creative_on()
+    from .creative import competitors, docs
+
+    out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"])
+    out["api"] = store().get_json(competitors.STATUS)
+    try:
+        out["boards"] = competitors.boards(docs.backend(store()))
+    except Exception as exc:
+        out["boards"], out["boards_na"] = [], f"Saved boards could not be read ({type(exc).__name__})."
+    return JSONResponse(out)
+
+
+@app.post("/api/creative/competitors/upload")
+async def creative_competitors_upload(request: Request, user: str = Depends(current_user)):
+    """One sync file from /sync-competitors; checked, kept for good, folded in."""
+    _creative_on()
+    from .creative import competitors
+
+    data = await request.body()
+    if len(data) > competitors.MAX_BYTES:
+        raise HTTPException(413, "File over 3 MB")
+    try:
+        doc = competitors.clean(json.loads(data), settings.config()["creative"])
+        competitors.save(store(), doc, user)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(422, "This is not a competitor sync file")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return {"brands": len(doc["pages"]), "ads": sum(len((p.get("ACTIVE") or {}).get("ads", [])) for p in doc["pages"].values())}
+
+
+@app.post("/api/creative/boards")
+async def creative_boards(request: Request, user: str = Depends(current_user)):
+    """Inspiration Boards: {name, ad, on}."""
+    _creative_on()
+    from .creative import competitors, docs
+
+    body = await _json_body(request)
+    try:
+        return {"boards": competitors.board_save(docs.backend(store()), body, user)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
 @app.api_route("/api/creative/tags", methods=["GET", "POST"])
 async def creative_tags_route(request: Request, user: str = Depends(current_user)):
     """GET: every creative's tags and what may be picked. POST {ckey, tags:
@@ -1054,6 +1128,8 @@ def page(tab: str, user: str = Depends(current_user)):
             out = {k: v for k, v in pg.items() if k not in ("rows", "reach")}
             out["job"] = store().get_json("status/creative.json")
             out["enrich"] = store().get_json("status/creative_enrich.json")
+            led = store().get_json("creative/competitors/ledger.json") or {}
+            out["competitors"] = {**(store().get_json("status/creative_competitors.json") or {}), "synced_at": led.get("synced_at")}
             out["settings"] = {**out["settings"], **{k: creative_cfg()[k] for k in ("benchmarks_roas", "gates")}}
             return out
     payload = store().get_json(f"pages/{tab}.json")
