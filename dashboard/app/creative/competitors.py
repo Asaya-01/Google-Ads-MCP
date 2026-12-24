@@ -171,6 +171,15 @@ def save(store, doc: dict, user: str) -> dict:
     return led
 
 
+def ad_ids(ledger: dict | None) -> set[str]:
+    """Every ad the sub-tab can link to: the feed's and the themes' examples."""
+    out: set[str] = set()
+    for p in ((ledger or {}).get("pages") or {}).values():
+        out |= set(p["ads"])
+        out |= {a["id"] for syncs in p["themes"].values() for s in syncs for a in s["ads"]}
+    return out
+
+
 def _age(start: str, at: str) -> int:
     return max(0, (dt.datetime.fromisoformat(at) - dt.datetime.fromisoformat(start)).days)
 

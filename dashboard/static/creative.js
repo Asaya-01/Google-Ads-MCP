@@ -237,18 +237,23 @@ const CR_PLAY_FMT = [["feed", "Facebook feed"], ["instagram", "Instagram feed"],
 let crPlaySeq = 0;
 function crPlayClose() { crPlaySeq++; const m = document.getElementById("cr-player"); if (m) { const back = m._from; m.remove(); if (back && back.isConnected) back.focus(); } }
 
-async function crPlay(adId, name, from) {
+// the empty player pop-up; closing it gives focus back to `from`
+function crPlayerBox(name, from) {
   crPlayClose();
   const m = document.createElement("div");
   m.id = "cr-player"; m._from = from;
-  const a = crIndex(CR.page).ad.get(adId) || {};
-  const ads = a.account ? `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${encodeURIComponent(a.account.replace("act_", ""))}&selected_ad_ids=${encodeURIComponent(adId)}` : "";
   m.innerHTML = `<div class="cr-pscrim"></div><div class="cr-pbox" role="dialog" aria-modal="true" aria-label="${esc(name)}"><div class="cr-phead"><h3>${esc(name)}</h3><button type="button" class="cr-px" aria-label="Close">×</button></div><div class="cr-pbody"></div><div class="cr-pfoot"></div></div>`;
   document.body.appendChild(m);
   m.querySelector(".cr-pscrim").addEventListener("click", crPlayClose);
   m.querySelector(".cr-px").addEventListener("click", crPlayClose);
   m.querySelector(".cr-px").focus();
-  const body = m.querySelector(".cr-pbody"), foot = m.querySelector(".cr-pfoot");
+  return { body: m.querySelector(".cr-pbody"), foot: m.querySelector(".cr-pfoot") };
+}
+
+async function crPlay(adId, name, from) {
+  const a = crIndex(CR.page).ad.get(adId) || {};
+  const ads = a.account ? `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${encodeURIComponent(a.account.replace("act_", ""))}&selected_ad_ids=${encodeURIComponent(adId)}` : "";
+  const { body, foot } = crPlayerBox(name, from);
   const link = ads ? `<a href="${esc(ads)}" target="_blank" rel="noopener">Open in Ads Manager</a>` : "";
   const load = async (fmt) => {
     const seq = ++crPlaySeq;

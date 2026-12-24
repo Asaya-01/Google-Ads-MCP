@@ -88,6 +88,8 @@
 .cr-px { flex: none; width: 36px; height: 36px; margin: -6px 0 0; border: 0; background: none; color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; }
 .cr-pbody { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--accent-wash); text-align: center; }
 .cr-pbody video { display: block; width: 100%; max-height: 72vh; max-height: 72dvh; background: #000; }
+.cr-pbody img { display: block; width: 100%; max-height: 72vh; max-height: 72dvh; object-fit: contain; }
+.cp-steps { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .cr-pbody iframe { display: block; margin: 0 auto; border: 0; max-width: 100%; background: #fff; }
 .cr-pmsg { padding: 48px 18px; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .cr-pfoot { padding: 10px 14px 12px; font-size: 12.5px; }

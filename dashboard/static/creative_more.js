@@ -65,10 +65,42 @@ async function crDecay(host, P, c, g) {
 const CP_VIEWS = [["feed", "Inspiration"], ["brands", "Brands"], ["bench", "Benchmark"], ["gaps", "Gaps"]];
 const CP_PART = { velocity: "Launch pace", survival: "Still live after 30 days", format: "Format mix", coverage: "Offers and claims covered" };
 const cpLib = (id) => `https://www.facebook.com/ads/library/?id=${encodeURIComponent(id)}`;
-// The ad on Meta's own page, in a window beside the dashboard. It can't play in the page: Meta gives no
-// file and forbids framing (X-Frame-Options: DENY); its opener policy also stops one window being reused.
+// a followed ad's own video or pictures in the player (app/creative/ad_media.py finds them)
+async function cpPlay(a) {
+  const id = new URL(a.href).searchParams.get("id"), ad = CR.cp.d.feed.find((x) => x.id === id);
+  const name = ad ? `${ad.brand}${ad.title ? ` · ${ad.title}` : ""}` : "Competitor ad";
+  const { body, foot } = crPlayerBox(name, a), seq = ++crPlaySeq;
+  foot.innerHTML = `<a href="${cpLib(id)}" target="_blank" rel="noopener noreferrer">Open in Meta's Ad Library</a>`;
+  const say = (t) => { body.innerHTML = `<p class="cr-pmsg">${esc(t)}</p>`; };
+  say("Finding the ad… this can take a few seconds.");
+  let d;
+  try {
+    const r = await fetch(`/api/creative/competitors/media/${encodeURIComponent(id)}`, { credentials: "same-origin" });
+    d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+  } catch (e) { if (seq === crPlaySeq) say(`Can't show this ad: ${e.message}`); return; }
+  if (seq !== crPlaySeq) return; // closed, or another one opened meanwhile
+  let i = 0;
+  const show = () => {
+    const it = d.items[i], el = document.createElement(it.type === "video" ? "video" : "img");
+    if (it.type === "video") { el.controls = true; el.autoplay = true; el.playsInline = true; if (it.poster) el.poster = it.poster; } else el.alt = name;
+    let alt = it.alt;
+    el.addEventListener("error", () => { if (!el.isConnected) return; if (alt) { el.src = alt; alt = null; } else say("This ad's file would not load. Open it in Meta's Ad Library below."); });
+    el.src = it.url;
+    body.replaceChildren(el);
+    const n = foot.querySelector(".cp-n"); if (n) n.textContent = `${i + 1} of ${d.items.length}`;
+  };
+  if (d.items.length > 1) {
+    foot.insertAdjacentHTML("afterbegin", '<div class="cp-steps"><button type="button" class="cr-link" data-step="-1">← Previous</button><span class="cp-n"></span><button type="button" class="cr-link" data-step="1">Next →</button></div>');
+    foot.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => { i = (i + Number(b.dataset.step) + d.items.length) % d.items.length; show(); }));
+  }
+  show();
+}
+// Without the video service, the ad's page at Meta opens in a window beside the dashboard: Meta gives no
+// file for other brands' ads and forbids framing (X-Frame-Options: DENY).
 function cpWatch(e) {
   const a = e.target.closest("a[data-watch]");
+  if (a && CR.cp.d.media && !(e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); cpPlay(a); return; }
   if (!a || e.ctrlKey || e.metaKey || e.shiftKey || !window.matchMedia("(min-width: 900px) and (pointer: fine)").matches) return; // phones: a new tab
   const w = Math.min(620, Math.round(screen.availWidth * 0.42)), h = screen.availHeight;
   const win = window.open(a.href, "_blank", `popup,width=${w},height=${h},left=${(screen.availLeft || 0) + screen.availWidth - w},top=${screen.availTop || 0}`);
@@ -150,7 +182,7 @@ function cpFeed(d) {
   list.sort(by[S.sort]);
   const card = (a) => { const n = same[a.brand + "\n" + (a.title || "").toLowerCase()] || 0, saved = boards.some((b) => b.ads.includes(a.id)); return `<article class="cr-card cp-card"><div class="cr-cb"><div class="cr-badges"><span class="cp-dot ${a.state === "Live" ? "on" : ""}"></span><b>${esc(a.brand)}</b><span class="sub">${esc(a.state)}</span></div><p class="cp-title">${a.title ? esc(a.title) : '<span class="sub">No headline (Meta gives none for this ad)</span>'}</p>${a.body ? `<p class="sub cp-body">${esc(a.body)}</p>` : ""}<p class="sub">${a.days == null ? "Run time not known" : a.days < 1 ? "Running under a day" : `Seen running ${a.days} day${a.days === 1 ? "" : "s"}`} · since ${crDate(a.start)}${a.domain ? ` · ${esc(a.domain)}` : ""}${n > 1 ? `<br>${n} live ads with this headline` : ""}</p><div class="cr-cfoot"><a href="${cpLib(a.id)}" data-watch target="_blank" rel="noopener noreferrer" class="cp-watch">▶ Watch ad</a>${embedded ? "" : `<button type="button" class="cr-link" data-save="${esc(a.id)}">${saved ? "★ Saved" : "☆ Save"}</button>`}</div></div></article>`; };
   const bar = `<div class="cp-bar"><label class="cr-sel">Brand <select id="cp-brand">${cpOpt([["all", "All"], ...d.brands.map((b) => [b.brand, b.brand])], S.brand)}</select></label><label class="cr-sel">Status <select id="cp-state">${cpOpt([["all", "All"], ["Live", "Live"], ["Stopped", "Stopped"], ["Not seen since", "Not seen since"]], S.state)}</select></label><label class="cr-sel">Launched in <select id="cp-days">${cpOpt([["all", "Any time"], ["1", "Last day"], ["7", "Last 7 days"], ["30", "Last 30 days"]], S.days)}</select></label><label class="cr-sel">Sort <select id="cp-sort">${cpOpt([["long", "Longest running"], ["new", "Newest"], ["brand", "Brand"]], S.sort)}</select></label>${boards.length ? `<label class="cr-sel">Board <select id="cp-board">${cpOpt([["", "None"], ...boards.map((b) => [b.id, `${b.name} (${b.ads.length})`])], S.board)}</select></label>` : ""}<label class="cp-chk"><input type="checkbox" id="cp-own" ${S.own ? "checked" : ""}> Include Asaya</label><form id="cp-form" class="cp-q"><input name="q" value="${esc(S.q)}" placeholder="Search: tan, underarm" aria-label="Search brand and headline; commas mean or"><button type="submit">Search</button></form></div>`;
-  return bar + `<p class="sub">${cpNum(list.length)} ads. Each sync lists a brand's newest 50 live ads, so older ones appear only as syncs add up. Meta doesn't share the picture or video here, so Watch ad opens it on Meta's own page in a small window beside the dashboard.</p><div class="cr-grid">${list.slice(0, S.limit).map(card).join("") || '<p class="na">No ads match.</p>'}</div>${list.length > S.limit ? `<p><button type="button" class="cr-link" id="cp-more">Show more (${cpNum(list.length - S.limit)} left)</button></p>` : ""}`;
+  return bar + `<p class="sub">${cpNum(list.length)} ads. Each sync lists a brand's newest 50 live ads, so older ones appear only as syncs add up. ${d.media ? "Watch ad plays the video here." : "Meta doesn't share the picture or video, so Watch ad opens it on Meta's own page. To play ads here, the video service's key has to be added once."}</p><div class="cr-grid">${list.slice(0, S.limit).map(card).join("") || '<p class="na">No ads match.</p>'}</div>${list.length > S.limit ? `<p><button type="button" class="cr-link" id="cp-more">Show more (${cpNum(list.length - S.limit)} left)</button></p>` : ""}`;
 }
 
 const cpPulse = (b) => { const p = b.pulse; return `<div class="cr-tot"><span class="sub">Competitive pulse</span><b>${p.score == null ? "–" : `${p.score}<span class="sub"> / 100</span>`}</b></div><details class="sub"><summary>What it is made of</summary><ul class="notes">${p.parts.map((x) => `<li>${CP_PART[x.part]} (${Math.round(x.weight * 100)}%): ${x.score == null ? "no data yet, left out" : `${Math.round(x.score)}`}</li>`).join("")}</ul><p>50 is the followed brands' median. Parts without data are dropped and the rest re-weighted, so this score rests on ${Math.round(p.weight * 100)}% of the full recipe.</p></details>`; };

@@ -25,7 +25,13 @@ Cut list actions: Retire, or Bleeding · Cut → **Pause**. Bleeding · Refresh,
 1. `ads_archive` (Meta's API) with the dashboard's token, tried by the Creative job once a week, daily once it works. Outside the EU Meta may refuse or return nothing for ordinary ads. The answer is noted in `status/creative_competitors.json` and shown on the tab and in Data health. An empty answer is never read as "no live ads".
 2. `/sync-competitors` in Claude Code (`.claude/commands/`): about 96 read-only connector calls, then `tools/competitors_from_session.py` collects the raw answers from the session transcript into one file. Upload it on the tab ("Upload a sync").
 
-No scraping of facebook.com, and no copies of competitors' pictures or videos: "Watch ad" opens the ad on Meta's own page in a small window beside the dashboard (a new tab on phones). It can't play inside the page: Meta returns no media file and sends `X-Frame-Options: DENY`.
+The dashboard itself never scrapes facebook.com and keeps no copies of competitors' pictures or videos.
+
+**Playing their ads in the page (optional, off by default).** Meta gives no media for other brands' ads and forbids framing its pages (`X-Frame-Options: DENY`), so in-page playback needs a third party: `app/creative/ad_media.py` asks [ScrapeCreators](https://docs.scrapecreators.com/v1/facebook/adLibrary/ad) for one ad, by its public id, when someone presses Watch ad.
+
+- **Turn on:** put the account's key in Secret Manager as `scrapecreators-api-key`. **Turn off:** disable that secret's versions. No redeploy either way. Without it, Watch ad opens the ad's Meta page in a small window (a new tab on phones).
+- **Cost:** prepaid credits, one per ad looked up. Links are kept (`creative/competitors/media/`) until Meta's signature on them nears its end, so replays are free. Nothing is looked up in the background.
+- **Terms:** the service collects public Ad Library pages, which Meta's terms restrict, and its own terms leave that responsibility with the customer. Using it is the team's decision.
 
 **Storage.** Each sync is kept under `creative/competitors/raw/` and never overwritten; `creative/competitors/ledger.json` is folded from them. This replaces the BigQuery table in the brief. Files hold competitors' data: never commit one.
 

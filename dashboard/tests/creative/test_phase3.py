@@ -171,3 +171,60 @@ def test_the_session_tool_reads_raw_answers():
     doc = T.collect(T.answers(lines), {PAGE})
     got = K.clean(copy.deepcopy(doc), CC, NOW)["pages"][PAGE]
     assert len(got["ACTIVE"]["ads"]) == 2 and got["themes"]["tan"]["total"] == 4
+
+
+# ------------------------------------------- competitors' videos in the page
+class Answer:
+    def __init__(self, status, doc=None):
+        self.status_code, self.doc = status, doc
+
+    def json(self):
+        if self.doc is None:
+            raise ValueError
+        return self.doc
+
+
+FB = "https://video-lga3-1.xx.fbcdn.net/v/"
+
+
+def test_an_ad_gives_its_videos_and_pictures_in_order():
+    from app.creative import ad_media as M
+
+    got = M.items({"snapshot": {
+        "videos": [{"video_hd_url": FB + "a.mp4?oe=1", "video_sd_url": FB + "as.mp4", "video_preview_image_url": FB + "a.jpg"}],
+        "images": [{"original_image_url": "", "resized_image_url": FB + "b.jpg"}],
+        "cards": [{"video_hd_url": None, "video_sd_url": FB + "c.mp4"}, {"original_image_url": FB + "b.jpg?again"},
+                  {"original_image_url": "https://evil.example/x.jpg"}, {"video_hd_url": "javascript:alert(1)"}],
+        "extra_images": None}})
+    assert [(i["type"], i["url"]) for i in got] == [("video", FB + "a.mp4?oe=1"), ("image", FB + "b.jpg"), ("video", FB + "c.mp4")]
+    assert got[0]["alt"] == FB + "as.mp4" and got[0]["poster"] == FB + "a.jpg" and got[2]["alt"] is None
+
+
+def test_a_lookup_is_kept_until_its_links_run_out(tmp_path, monkeypatch):
+    from app.creative import ad_media as M
+
+    st, asked, now = LocalStore(str(tmp_path)), [], 1_800_000_000
+    doc = {"success": True, "snapshot": {"videos": [{"video_hd_url": f"{FB}a.mp4?oe={now + 7200:X}"}]}}
+    monkeypatch.setattr(M.requests, "get", lambda url, **k: asked.append(k) or Answer(200, doc))
+    a = M.resolve(st, "k", "123", now)
+    assert a["until"] == now + 3600 and M.resolve(st, "k", "123", now + 3000) == a and len(asked) == 1
+    assert asked[0]["params"] == {"id": "123"}  # nothing but the public ad id
+    M.resolve(st, "k", "123", now + 3700)
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("answer, says", [(Answer(402), "out of credits"), (Answer(403), "refused"), (Answer(404), "taken down"),
+                                          (Answer(500), "HTTP 500"), (Answer(200), "HTTP 200"), (Answer(200, {"success": True, "snapshot": {}}), "no video or picture")])
+def test_a_failed_lookup_says_why_and_is_not_kept(tmp_path, monkeypatch, answer, says):
+    from app.creative import ad_media as M
+
+    st = LocalStore(str(tmp_path))
+    monkeypatch.setattr(M.requests, "get", lambda url, **k: answer)
+    with pytest.raises(M.MediaError, match=says) as e:
+        M.resolve(st, "sekret", "123")
+    assert "sekret" not in str(e.value) and st.get_json(M.CACHE.format("123")) is None
+
+
+def test_only_ads_in_the_ledger_can_be_looked_up():
+    led = K.fold(None, sync(20, [ad(1, 19)], 1, themes={CC["competitor_themes"][0]["term"]: {"total": 1, "ads": [ad(2, 18)]}}))
+    assert K.ad_ids(led) == {"10001", "10002"} == {a["id"] for a in K.feed(led, CC)} and K.ad_ids(None) == set()

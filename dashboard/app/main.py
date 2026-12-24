@@ -916,6 +916,33 @@ async def creative_decay(request: Request, user: str = Depends(current_user)):
                          "cut": decay.cut_list(pg, v, account, unit)})
 
 
+def _ad_media_key() -> str | None:
+    """The key that turns on in-page playback of competitors' ads, if set."""
+    try:
+        return secrets.get_secret(settings.config()["creative"]["ad_media"]["api_key_secret"])
+    except Exception as exc:  # never the reason the sub-tab fails to open
+        print(f"ad media key could not be read: {type(exc).__name__}", flush=True)
+        return None
+
+
+@app.get("/api/creative/competitors/media/{ad_id}")
+def creative_competitor_media(ad_id: str, user: str = Depends(current_user)):
+    """One followed ad's video or pictures (app/creative/ad_media.py). Only
+    ads in the ledger can be asked for: each new one costs a credit."""
+    _creative_on()
+    from .creative import ad_media, competitors
+
+    if not _THUMB_ID.match(ad_id) or ad_id not in competitors.ad_ids(store().get_json(competitors.LEDGER)):
+        raise HTTPException(404, "No such ad in the competitor data")
+    key = _ad_media_key()
+    if not key:
+        raise HTTPException(503, "The video service is not set up")
+    try:
+        return ad_media.resolve(store(), key, ad_id)
+    except ad_media.MediaError as exc:
+        raise HTTPException(502, str(exc))
+
+
 @app.get("/api/creative/competitors")
 def creative_competitors(user: str = Depends(current_user)):
     """The Competitor sub-tab (app/creative/competitors.py)."""
@@ -924,6 +951,7 @@ def creative_competitors(user: str = Depends(current_user)):
 
     out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"])
     out["api"] = store().get_json(competitors.STATUS)
+    out["media"] = bool(_ad_media_key())
     try:
         out["boards"] = competitors.boards(docs.backend(store()))
     except Exception as exc:
