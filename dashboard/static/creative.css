@@ -89,8 +89,6 @@
 .cr-px { flex: none; width: 36px; height: 36px; margin: -6px 0 0; border: 0; background: none; color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; }
 .cr-pbody { flex: 1 1 auto; min-height: 0; overflow: auto; background: var(--accent-wash); text-align: center; }
 .cr-pbody video { display: block; width: 100%; max-height: 72vh; max-height: 72dvh; background: #000; }
-.cr-pbody img { display: block; width: 100%; max-height: 72vh; max-height: 72dvh; object-fit: contain; }
-.cp-steps { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .cr-pbody iframe { display: block; margin: 0 auto; border: 0; max-width: 100%; background: #fff; }
 .cr-pmsg { padding: 48px 18px; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .cr-pfoot { padding: 10px 14px 12px; font-size: 12.5px; }
@@ -211,14 +209,14 @@
 .cr-stab td.text{white-space:normal;min-width:120px}
 .cr-stab tr.total td{border-bottom:2px solid var(--line,#ddd)}
 .cr-stab .cr-q{display:inline-block;margin-top:3px}
-/* competitor cards with a picture */
-.cp-pic{display:block;position:relative}
-.cp-pic .cr-play{pointer-events:none}
-.cp-find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-.cp-find button { font: inherit; font-size: 13px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); cursor: pointer; }
-.cp-find button:disabled { opacity: .6; cursor: default; }
 .cr-badges .cr-q { margin: 0 4px 3px 0; }
 .cr-stab .cr-link { text-align: left; }
 .cr-stab + .notes { margin-top: 10px; }
-.cp-fmt { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin: 8px 0 14px; font-size: 13px; }
-.cp-fmt a { display: inline-block; padding: 4px 0; }
+/* bringing media types from Meta's Ad Library */
+.cp-mark { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 14px; margin: 8px 0 12px; font-size: 13px; }
+.cp-mark summary { cursor: pointer; font-weight: 600; }
+.cp-mark summary .sub { font-weight: 400; margin-left: 6px; }
+.cp-mark ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+.cp-mark li a { display: inline-block; padding: 3px 0; }
+.cp-mark textarea { display: block; box-sizing: border-box; width: 100%; max-width: 480px; margin-top: 4px; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); resize: vertical; }
+.cp-said { font-size: 13px; }

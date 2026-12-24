@@ -1419,10 +1419,6 @@
         {"brand": "Hyphen", "page": "Lets Hyphen", "page_id": "107238405785525"},
         {"brand": "Asaya", "page": "World of Asaya", "page_id": "100917882930246", "own": true}
       ],
-      "ad_media": {
-        "_about": "Plays competitors' ads inside the Competitor sub-tab. Off until this Secret Manager secret exists; it is a ScrapeCreators key (a third party with prepaid credits, one per ad looked up). docs/creative/phase3.md.",
-        "api_key_secret": "scrapecreators-api-key"
-      },
       "competitor_themes": [
         {"term": "underarm", "label": "Underarm", "group": "product"},
         {"term": "inner thigh", "label": "Inner thigh", "group": "product"},

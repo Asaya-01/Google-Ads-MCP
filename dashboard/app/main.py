@@ -919,77 +919,33 @@ async def creative_decay(request: Request, user: str = Depends(current_user)):
                          "cut": decay.cut_list(pg, v, account, unit)})
 
 
-def _ad_media_key() -> str | None:
-    """The key that turns on in-page playback of competitors' ads, if set."""
-    try:
-        return secrets.get_secret(settings.config()["creative"]["ad_media"]["api_key_secret"])
-    except Exception as exc:  # never the reason the sub-tab fails to open
-        print(f"ad media key could not be read: {type(exc).__name__}", flush=True)
-        return None
-
-
-@app.get("/api/creative/competitors/media/{ad_id}")
-def creative_competitor_media(ad_id: str, user: str = Depends(current_user)):
-    """One followed ad's video or pictures (app/creative/ad_media.py). Only
-    ads in the ledger can be asked for: each new one costs a credit."""
-    _creative_on()
-    from .creative import ad_media, competitors
-
-    pid = competitors.ad_pages(store().get_json(competitors.LEDGER)).get(ad_id)
-    if pid is None:
-        raise HTTPException(404, "No such ad in the competitor data")
-    key = _ad_media_key()
-    if not key:
-        raise HTTPException(503, "The video service is not set up")
-    try:
-        return ad_media.resolve(store(), key, ad_id, pid)
-    except ad_media.MediaError as exc:
-        raise HTTPException(502, str(exc))
-
-
-@app.post("/api/creative/competitors/formats")
-async def creative_competitor_formats(request: Request, user: str = Depends(current_user)):
-    """Looks up which of one brand's live ads are videos, images or
-    carousels. Body: {page_id}. Someone pressed the button that says what it
-    costs: at most ad_media.MAX_PAGES credits."""
-    _creative_on()
-    from starlette.concurrency import run_in_threadpool
-
-    from .creative import ad_media, competitors
-
-    body = await _json_body(request)
-    led = store().get_json(competitors.LEDGER) or {"pages": {}}
-    pid = body.get("page_id")
-    if not isinstance(pid, str) or pid not in led["pages"]:
-        raise HTTPException(404, "No such brand in the competitor data")
-    key = _ad_media_key()
-    if not key:
-        raise HTTPException(503, "The video service is not set up")
-    live = {a["id"] for a in competitors.feed(led, settings.config()["creative"]) if a["state"] == "Live"}
-    ids = {a for a, p in competitors.ad_pages(led).items() if p == pid}
-    try:
-        return await run_in_threadpool(ad_media.scan, store(), key, pid, ids, live & ids)
-    except ad_media.MediaError as exc:
-        raise HTTPException(502, str(exc))
-
-
 @app.get("/api/creative/competitors")
 def creative_competitors(user: str = Depends(current_user)):
     """The Competitor sub-tab (app/creative/competitors.py)."""
     _creative_on()
     from .creative import competitors, docs
 
-    from .creative import ad_media
-
-    out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"])
-    ad_media.annotate(store(), out)
+    out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"], store().get_json(competitors.TYPES))
     out["api"] = store().get_json(competitors.STATUS)
-    out["media"] = bool(_ad_media_key())
     try:
         out["boards"] = competitors.boards(docs.backend(store()))
     except Exception as exc:
         out["boards"], out["boards_na"] = [], f"Saved boards could not be read ({type(exc).__name__})."
     return JSONResponse(out)
+
+
+@app.post("/api/creative/competitors/types")
+async def creative_competitor_types(request: Request, user: str = Depends(current_user)):
+    """Marks ads with one of Meta's media types: {type, ids, off}. The ids are
+    read in the browser from what the person copied off Meta's own page."""
+    _creative_on()
+    from .creative import competitors
+
+    body = await _json_body(request)
+    try:
+        return competitors.mark(store(), body.get("type"), body.get("ids"), user, off=body.get("off") is True)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.post("/api/creative/competitors/upload")

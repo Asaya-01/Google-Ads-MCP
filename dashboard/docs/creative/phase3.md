@@ -27,17 +27,13 @@ Cut list actions: Retire, or Bleeding · Cut → **Pause**. Bleeding · Refresh,
 
 The dashboard itself never scrapes facebook.com and keeps no copies of competitors' pictures or videos.
 
-**Playing their ads in the page (optional, off by default).** Meta gives no media for other brands' ads and forbids framing its pages (`X-Frame-Options: DENY`), so in-page playback needs a third party: `app/creative/ad_media.py` asks [ScrapeCreators](https://docs.scrapecreators.com/v1/facebook/adLibrary/ad) for one ad, by its public id, when someone presses Watch ad.
+**Watching an ad.** Meta gives no media for other brands' ads and forbids framing its pages (`X-Frame-Options: DENY`), so Watch ad opens the ad's Meta page in a small window (a new tab on phones). Playing them in the page would need a paid third party; the team decided against one (24 Dec 2026).
 
-- **Not in use:** the team decided against this service (24 Dec 2026). Without its key the tab doesn't mention it: there is no Format filter, Watch ad opens Meta's page, and each brand has links to its live videos and images in Meta's own Ad Library, which has no carousel filter.
-- **Turn on:** put the account's key in Secret Manager as `scrapecreators-api-key`. **Turn off:** disable that secret's versions. No redeploy either way. Without it, Watch ad opens the ad's Meta page in a small window (a new tab on phones).
-- **Formats:** Video / Image / Carousel / Catalogue in the Format filter come from the same service. **Find the format of … ads** reads each shown brand's live ads, newest first, one credit a page and at most 4 pages a brand; it also brings the cards' pictures. An ad with several versions counts as Video if any version is one. Formats are kept for good; watching an ad learns its format too.
-- **Cost:** prepaid credits, one per ad watched or list page read. Links are kept (`creative/competitors/media/<page id>.json`) until Meta's signature on them nears its end, so replays are free. Nothing is looked up in the background.
-- **Terms:** the service collects public Ad Library pages, which Meta's terms restrict, and its own terms leave that responsibility with the customer. Using it is the team's decision.
+**Media type.** The filter has the options of Meta's Ad Library: Images (little or no text), Memes (images with text), Images and memes, Videos, No image or video. Meta has no carousel option. The connector doesn't say an ad's type, so a person brings it: "Add media types" links to each brand's page at Meta with the filter already set; they scroll, copy the page and paste it. The browser takes only the Library IDs from the text and sends those. Kept in `creative/competitors/types.json` for good, including ids no sync has listed yet. New ads show as "Not marked yet" until someone pastes again. An ad with versions of both kinds is under both, as at Meta.
 
 **Storage.** Each sync is kept under `creative/competitors/raw/` and never overwritten; `creative/competitors/ledger.json` is folded from them. This replaces the BigQuery table in the brief. Files hold competitors' data: never commit one.
 
-**What the connector gives:** the live count, the newest 50 live ads (headline, launch time, link), listed inactive ads, and per theme how many live ads Meta's search finds. **Not given (by Meta):** picture, format, video length, body copy, button, landing page, partnership label, spend, impressions.
+**What the connector gives:** the live count, the newest 50 live ads (headline, launch time, link), listed inactive ads, and per theme how many live ads Meta's search finds. **Not given:** picture, media type, video length, body copy, button, landing page, partnership label, spend, impressions.
 
 | Figure | Rule |
 |---|---|
