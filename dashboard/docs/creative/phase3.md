@@ -25,7 +25,7 @@ Cut list actions: Retire, or Bleeding · Cut → **Pause**. Bleeding · Refresh,
 1. `ads_archive` (Meta's API) with the dashboard's token, tried by the Creative job once a week, daily once it works. Outside the EU Meta may refuse or return nothing for ordinary ads. The answer is noted in `status/creative_competitors.json` and shown on the tab and in Data health. An empty answer is never read as "no live ads".
 2. `/sync-competitors` in Claude Code (`.claude/commands/`): about 96 read-only connector calls, then `tools/competitors_from_session.py` collects the raw answers from the session transcript into one file. Upload it on the tab ("Upload a sync").
 
-No scraping of facebook.com, and no copies of competitors' pictures or videos: cards link to the ad in Meta's library.
+No scraping of facebook.com, and no copies of competitors' pictures or videos: "Watch ad" opens the ad on Meta's own page in a small window beside the dashboard (a new tab on phones). It can't play inside the page: Meta returns no media file and sends `X-Frame-Options: DENY`.
 
 **Storage.** Each sync is kept under `creative/competitors/raw/` and never overwritten; `creative/competitors/ledger.json` is folded from them. This replaces the BigQuery table in the brief. Files hold competitors' data: never commit one.
 
