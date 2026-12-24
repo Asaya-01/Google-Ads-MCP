@@ -102,6 +102,23 @@ def from_name(ad: dict, creative: dict, cfg: dict, ccfg: dict) -> dict[str, dict
     return out
 
 
+def index_rec(items: dict, ckey: str, creative: dict) -> dict | None:
+    """What the enrich job knows of a creative, under any of its ids: the
+    one whose video it could read, else a tagged one, else its own."""
+    recs = [r for k in (ckey, *creative.get("members", [])) if (r := items.get(k))]
+    return max(recs, key=lambda r: (r.get("state") == "tagged" and r.get("video") == "read", r.get("state") == "tagged"), default=None)
+
+
+def manual_rec(get, ckey: str, creative: dict) -> dict | None:
+    """The saved manual tags of a creative: under its main id, else the
+    latest under another. get: document id -> document."""
+    own = get(docs.key_id(ckey))
+    if own:
+        return own
+    recs = [r for k in creative.get("members", []) if (r := get(docs.key_id(k)))]
+    return max(recs, key=lambda r: str(r.get("updated_at") or ""), default=None)
+
+
 def merged(page: dict, index: dict | None, manual: dict[str, dict] | None, cfg: dict, ccfg: dict) -> dict:
     """{creative key: {dimension: {value, source, confidence}}} for every
     creative. index: the enrich job's cache/creative/enrich.json; manual:
@@ -112,9 +129,9 @@ def merged(page: dict, index: dict | None, manual: dict[str, dict] | None, cfg: 
     out = {}
     tops = top_ads(page)
     for ckey, c in page["creatives"].items():
-        mine = (manual.get(docs.key_id(ckey)) or {}).get("tags") or {}
+        mine = (manual_rec(manual.get, ckey, c) or {}).get("tags") or {}
         named = from_name(tops.get(ckey) or {}, c, cfg, ccfg)
-        rec = items.get(ckey) or {}
+        rec = index_rec(items, ckey, c) or {}
         ai = rec.get("tags") or {}
         blank = t["review"] if rec and rec.get("state") not in ("waiting", "error") else PENDING
         row = {}
@@ -150,7 +167,7 @@ def save(db, page: dict, ckey: str, changes, user: str, cfg: dict, ccfg: dict) -
         raise ValueError("Nothing to change")
     dims = ccfg["tags"]["dimensions"]
     did = docs.key_id(ckey)
-    rec = db.get(COLL, did) or {"ckey": ckey, "tags": {}}
+    rec = manual_rec(lambda i: db.get(COLL, i), ckey, page["creatives"][ckey]) or {"tags": {}}
     tags = dict(rec.get("tags") or {})
     for dim, value in changes.items():
         if dim not in dims or dims[dim]["by"] == ["meta"]:

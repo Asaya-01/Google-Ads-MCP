@@ -729,7 +729,10 @@ def creative_page() -> dict | None:
     """pages/creative.json, kept in memory for five minutes."""
     now = time.time()
     if _creative_cache["page"] is None or now - _creative_cache["at"] > CREATIVE_TTL:
-        _creative_cache["page"] = store().get_json("pages/creative.json")
+        from .creative import families
+
+        pg = store().get_json("pages/creative.json")
+        _creative_cache["page"] = families.apply(pg, settings.config()) if pg else None  # a page built before families existed
         _creative_cache["at"] = now
     return _creative_cache["page"]
 
@@ -932,13 +935,40 @@ def creative_competitor_media(ad_id: str, user: str = Depends(current_user)):
     _creative_on()
     from .creative import ad_media, competitors
 
-    if not _THUMB_ID.match(ad_id) or ad_id not in competitors.ad_ids(store().get_json(competitors.LEDGER)):
+    pid = competitors.ad_pages(store().get_json(competitors.LEDGER)).get(ad_id)
+    if pid is None:
         raise HTTPException(404, "No such ad in the competitor data")
     key = _ad_media_key()
     if not key:
         raise HTTPException(503, "The video service is not set up")
     try:
-        return ad_media.resolve(store(), key, ad_id)
+        return ad_media.resolve(store(), key, ad_id, pid)
+    except ad_media.MediaError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.post("/api/creative/competitors/formats")
+async def creative_competitor_formats(request: Request, user: str = Depends(current_user)):
+    """Looks up which of one brand's live ads are videos, images or
+    carousels. Body: {page_id}. Someone pressed the button that says what it
+    costs: at most ad_media.MAX_PAGES credits."""
+    _creative_on()
+    from starlette.concurrency import run_in_threadpool
+
+    from .creative import ad_media, competitors
+
+    body = await _json_body(request)
+    led = store().get_json(competitors.LEDGER) or {"pages": {}}
+    pid = body.get("page_id")
+    if not isinstance(pid, str) or pid not in led["pages"]:
+        raise HTTPException(404, "No such brand in the competitor data")
+    key = _ad_media_key()
+    if not key:
+        raise HTTPException(503, "The video service is not set up")
+    live = {a["id"] for a in competitors.feed(led, settings.config()["creative"]) if a["state"] == "Live"}
+    ids = {a for a, p in competitors.ad_pages(led).items() if p == pid}
+    try:
+        return await run_in_threadpool(ad_media.scan, store(), key, pid, ids, live & ids)
     except ad_media.MediaError as exc:
         raise HTTPException(502, str(exc))
 
@@ -949,7 +979,10 @@ def creative_competitors(user: str = Depends(current_user)):
     _creative_on()
     from .creative import competitors, docs
 
+    from .creative import ad_media
+
     out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"])
+    ad_media.annotate(store(), out)
     out["api"] = store().get_json(competitors.STATUS)
     out["media"] = bool(_ad_media_key())
     try:
@@ -1008,7 +1041,7 @@ async def creative_tags_route(request: Request, user: str = Depends(current_user
             "sections": {k: x["label"] for k, x in ccfg["tags"]["sections"].items()},
             "tags": {k: {d: [t["value"], t["source"], t["confidence"]] for d, t in row.items()} for k, row in creative_tags(pg).items()},
             "evidence": {k: {"used": r.get("evidence") or [], "video": r.get("video"), "state": r.get("state"), "length": r.get("length")}
-                         for k, r in items.items() if k in pg["creatives"]},
+                         for k, c in pg["creatives"].items() if (r := tags.index_rec(items, k, c))},
             "na": creative_docs()["na"],
         })
     body = await _json_body(request)
@@ -1031,9 +1064,11 @@ def creative_transcript(ckey: str, user: str = Depends(current_user)):
     _creative_on()
     from .creative import docs, enrich
 
-    if ckey not in _creative_ready()["creatives"]:
+    c = _creative_ready()["creatives"].get(ckey)
+    if c is None:
         raise HTTPException(404, "No such creative")
-    return store().get_json(enrich.ASSET.format(docs.key_id(ckey))) or {"transcript": None}
+    found = (store().get_json(enrich.ASSET.format(docs.key_id(k))) for k in (ckey, *c.get("members", [])))
+    return next((x for x in found if x and x.get("transcript")), None) or {"transcript": None}
 
 
 @app.api_route("/api/creative/settings", methods=["GET", "POST"])

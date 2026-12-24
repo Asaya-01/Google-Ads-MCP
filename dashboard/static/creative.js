@@ -79,16 +79,70 @@ const crTag = (it, dim) => {
 
 function crUnitsOf(acct) {
   const V = CR.v;
-  return Object.values(V.units).filter((u) => u.account === acct).sort((a, b) => b.totals.spend - a.totals.spend);
+  return Object.values(V.units).filter((u) => u.account === acct).sort((a, b) => crUnitOrder(a, b) || b.totals.spend - a.totals.spend);
 }
-function crMetricOf(u) { return u.metric === "cpr" ? "cpr" : "roas"; }
+// stages in funnel order; Top Funnel campaigns by spend
+const CR_STAGES = ["TOF", "MOF", "BOF", "Catalog"];
+const crStagePos = (u) => { const i = u.goal ? -1 : CR_STAGES.indexOf(u.stage); return i < 0 ? 9 : i; };
+const crUnitOrder = (a, b) => crStagePos(a) - crStagePos(b);
+const crUnitShort = (u) => (u.goal ? u.goal.toUpperCase() : u.stage || u.label);
+// the stage picker: buttons for the few stages, a list for Top Funnel's many campaigns
+function crUnitSel(units, dis = false) {
+  if (units.length > 1 && units.length <= 5 && units.every((u) => !u.goal)) return `<div class="seg" id="cr-unit" role="group" aria-label="Stage">${[["all", "All stages"], ...units.map((u) => [u.key, u.label])].map(([k, l]) => `<button type="button" data-u="${esc(k)}" aria-pressed="${k === CR.unit}" ${dis ? "disabled" : ""}>${esc(l)}</button>`).join("")}</div>`;
+  return `<label class="cr-sel">Stage <select id="cr-unit" ${dis ? "disabled" : ""}><option value="all">All ${units.length > 1 ? `(${units.length})` : ""}</option>${units.map((u) => `<option value="${esc(u.key)}" ${u.key === CR.unit ? "selected" : ""}>${esc(u.label)}${u.goal ? ` (${u.goal.toUpperCase()})` : ""}</option>`).join("")}</select></label>`;
+}
+function crUnitBind(host, pick) {
+  const el = host.querySelector("#cr-unit");
+  if (!el) return;
+  if (el.tagName === "SELECT") el.addEventListener("change", () => pick(el.value));
+  else el.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-u]"); if (b && b.dataset.u !== CR.unit) pick(b.dataset.u); });
+}
+
+// ---- one creative over all the stages it runs in: sums of its stage lines, never averages of their rates
+const CR_RES = { atc: "atc", lpv: "lpv", thruplay: "thru" };
+function crDerive(s, goal) {
+  const d = (a, b) => (b ? a / b : null), res = goal ? s[CR_RES[goal]] || 0 : null;
+  return { roas: d(s.val, s.spend), cpa: d(s.spend, s.pur), aov: d(s.val, s.pur), ctr: d(s.link, s.imp), cpm: d(s.spend * 1000, s.imp), cvr: d(s.pur, s.link), cpatc: d(s.spend, s.atc), cplpv: d(s.spend, s.lpv), cpthru: d(s.spend, s.thru), hook: d(s.v3s, s.imp), hold: d(s.thru, s.v3s), avg_watch: d(s.watch, s.plays), results: res, cpr: goal ? d(s.spend, res) : null };
+}
+const crSum = (list) => { const t = {}; for (const s of list) for (const [k, v] of Object.entries(s)) t[k] = (t[k] || 0) + v; return t; };
+function crMerged(acct) {
+  const V = CR.v;
+  V._merged = V._merged || {};
+  if (V._merged[acct]) return V._merged[acct];
+  const by = new Map(), gone = new Map(), of = (m, k) => { if (!m.has(k)) m.set(k, []); return m.get(k); };
+  for (const it of V.items) if (V.units[it.unit].account === acct) of(by, it.key).push(it);
+  // stages that ran only in the comparison dates still count in its total then
+  for (const x of V.prev_only || []) if ((V.units[x.unit] || CR.page.units[x.unit] || {}).account === acct) of(gone, x.key).push(x.s);
+  const out = new Map();
+  for (const [key, list] of by) {
+    const before = gone.get(key) || [];
+    if (list.length + before.length < 2) { out.set(key, list[0]); continue; }
+    const parts = [...list].sort((a, b) => crUnitOrder(V.units[a.unit], V.units[b.unit]) || b.s.spend - a.s.spend);
+    const top = parts.reduce((a, b) => (b.s.spend > a.s.spend ? b : a)), goals = new Set(parts.map((p) => V.units[p.unit].goal || ""));
+    const goal = goals.size === 1 ? [...goals][0] || null : null, s = crSum(parts.map((p) => p.s));
+    const prev = [...parts.map((p) => p.ps).filter(Boolean), ...before], ps = prev.length ? crSum(prev) : null;
+    const days = parts.map((p) => p.daily).filter(Boolean), launches = parts.map((p) => p.launch).filter(Boolean).sort();
+    out.set(key, {
+      key, unit: "all", acct, parts, s, ps, m: crDerive(s, goal), pm: ps ? crDerive(ps, goal) : null, goal, mixed: goals.size > 1,
+      launch: launches[0] || null, learning: parts.every((p) => p.learning), eligible: parts.some((p) => p.eligible && !p.learning), freq: top.freq, top_ad: top.top_ad, ads: parts.flatMap((p) => p.ads),
+      fatigue: [...new Set(parts.flatMap((p) => (p.fatigue || []).map((f) => `${crUnitShort(V.units[p.unit])} ${f}`)))],
+      daily: days.length ? { spend: days[0].spend.map((_, i) => days.reduce((t, d) => t + d.spend[i], 0)) } : null,
+    });
+  }
+  return (V._merged[acct] = out);
+}
+// the group an item is shown in; a merged one stands for all its stages
+const crU = (it) => (it.parts ? { account: it.acct, account_label: CR.page.accounts[it.acct].label, label: it.parts.map((p) => crUnitShort(CR.v.units[p.unit])).filter((x, i, a) => a.indexOf(x) === i).join(" + "), goal: it.goal, metric: it.mixed ? null : it.goal ? "cpr" : "roas" } : CR.v.units[it.unit]);
+const crIsIn = (it, q) => (it.parts ? it.parts.some((p) => p.quadrant === q) : it.quadrant === q);
+const crFind = (key, unit) => (unit === "all" ? crMerged(CR.acct).get(key) : CR.v.items.find((x) => x.key === key && x.unit === unit));
+const crMetricOf = (u) => (u.metric === "cpr" ? "cpr" : u.metric === null ? null : "roas"); // null: campaigns with different goals have no shared measure
 
 function crPass(it) {
   const { name, camps } = crInfo(it);
   for (const f of CR.filters) {
     let x;
     if (f.f.startsWith("t:")) { if (crTag(it, f.f) !== f.v) return false; continue; }
-    if (f.f === "name") x = name;
+    if (f.f === "name") x = [name, ...it.ads.map((a) => (crIndex(CR.page).ad.get(a) || {}).name || "")].join(" | ");
     else if (f.f === "campaign") x = camps.join(" | ");
     else if (f.f === "ctr" || f.f === "hook") x = it.m[f.f] == null ? null : it.m[f.f] * 100;
     else if (f.f === "roas") x = it.m.roas;
@@ -104,15 +158,15 @@ function crPass(it) {
 
 function crItems(acct, unitKey) {
   const V = CR.v;
-  let list = V.items.filter((it) => V.units[it.unit].account === acct && (unitKey === "all" || it.unit === unitKey) && crPass(it));
-  const counts = Object.fromEntries(CR_QUADS.map((q) => [q, 0]));
-  for (const it of list) counts[it.quadrant]++;
-  if (CR.quad !== "all") list = list.filter((it) => it.quadrant === CR.quad);
+  let list = (unitKey === "all" ? [...crMerged(acct).values()] : V.items.filter((it) => it.unit === unitKey)).filter(crPass);
+  const total = list.length, several = list.some((it) => it.parts);
+  const counts = Object.fromEntries(CR_QUADS.map((q) => [q, list.filter((it) => crIsIn(it, q)).length]));
+  if (CR.quad !== "all") list = list.filter((it) => crIsIn(it, CR.quad));
   const ratio = ["roas", "cpa", "cpr", "ctr", "hook"].includes(CR.sort);
   if (ratio && !CR.ungated) list = list.filter((it) => it.eligible && !it.learning);
   const key = (it) => (CR.sort === "freq" ? it.freq : CR.sort === "launch" ? it.launch || "" : CR.sort in it.m ? it.m[CR.sort] : it.s[CR.sort]);
   list.sort((a, b) => { const x = key(a), y = key(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * (CR.desc ? -1 : 1); });
-  return { list, counts };
+  return { list, counts, total, several };
 }
 
 async function crFetchView(g, group = CR.group) {
@@ -214,7 +268,7 @@ function crSpark(vals, w = 90, h = 22) {
   return `<svg class="cr-spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
 }
 const CR_FLAME = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1c.5 2.4 3.5 3.8 3.5 7.3A3.5 3.5 0 0 1 8 12a3.5 3.5 0 0 1-3.5-3.7c0-1.3.6-2.2 1.3-3 .1 1.1.6 1.8 1.3 2.1C6.8 5.2 7.4 3 8 1zm0 15a5 5 0 0 1-5-5c0-.6.1-1.1.3-1.6A4.6 4.6 0 0 0 8 13.5a4.6 4.6 0 0 0 4.7-4.1c.2.5.3 1 .3 1.6a5 5 0 0 1-5 5z"/></svg>';
-const crQBadge = (it) => `<span class="cr-q ${CR_QCLS[it.quadrant]}" title="${esc(crWhy(it))}">${esc(it.quadrant)}${it.sub ? ` · ${esc(it.sub)}` : ""}</span>`;
+const crQBadge = (it) => (it.parts ? it.parts.slice(0, 4).map((p) => `<span class="cr-q ${CR_QCLS[p.quadrant]}" title="${esc(crWhy(p))}">${esc(crUnitShort(CR.v.units[p.unit]))} · ${esc(p.quadrant)}</span>`).join("") + (it.parts.length > 4 ? `<span class="cr-q q-nd">+${it.parts.length - 4}</span>` : "") : `<span class="cr-q ${CR_QCLS[it.quadrant]}" title="${esc(crWhy(it))}">${esc(it.quadrant)}${it.sub ? ` · ${esc(it.sub)}` : ""}</span>`);
 const crFlame = (it) => (it.fatigue && it.fatigue.length ? `<span class="cr-fat" title="Fatigue: frequency ${crFmt("freq", it.freq)} and ${esc(it.fatigue.join(", "))}">${CR_FLAME} Fatigue</span>` : "");
 function crWhy(it) {
   const u = CR.v.units[it.unit], k = crMetricOf(u);
@@ -290,15 +344,15 @@ async function crPlay(adId, name, from) {
 }
 
 function crCard(it) {
-  const u = CR.v.units[it.unit], k = crMetricOf(u), { c, name } = crInfo(it);
-  const stages = [...new Set(CR.v.items.filter((x) => x.key === it.key && CR.v.units[x.unit].account === u.account).map((x) => { const xu = CR.v.units[x.unit]; return xu.goal ? xu.goal.toUpperCase() : xu.stage; }))];
+  const u = crU(it), k = crMetricOf(u), { c, name } = crInfo(it);
+  const stages = it.parts ? [] : [crUnitShort(u)];
   const age = crAge(it.launch);
-  const met = [["spend", it.s.spend, it.ps?.spend], [k, it.m[k], it.pm?.[k]], u.goal ? ["results", it.m.results, it.pm?.results] : ["cpa", it.m.cpa, it.pm?.cpa], ["ctr", it.m.ctr, it.pm?.ctr], ["hook", it.m.hook, it.pm?.hook]];
+  const met = [["spend", it.s.spend, it.ps?.spend], ...(k ? [[k, it.m[k], it.pm?.[k]], u.goal ? ["results", it.m.results, it.pm?.results] : ["cpa", it.m.cpa, it.pm?.cpa]] : [["cpm", it.m.cpm, it.pm?.cpm], ["hold", it.m.hold, it.pm?.hold]]), ["ctr", it.m.ctr, it.pm?.ctr], ["hook", it.m.hook, it.pm?.hook]];
   return `<article class="cr-card" data-item="${esc(it.key)}" data-unit="${esc(it.unit)}" tabindex="0">
     <div class="cr-media">${crThumb(c)}<span class="cr-fmt">${esc(c.format || "?")}</span>${crPlayBtn(it, c, name)}</div>
     <div class="cr-cb"><div class="cr-badges">${crQBadge(it)}${crFlame(it)}</div>
     <h3 title="${esc(name)}" data-opens>${esc(name)}</h3>
-    <p class="sub">${CR.v.group_by === "ad" ? "" : `Active in ${it.ads.length}/${c.ads || it.ads.length} ads · `}${age == null ? "" : `${age} d old · `}${stages.map((s) => `<span class="cr-stage">${esc(s)}</span>`).join(" ")}</p>
+    <p class="sub">${CR.v.group_by === "ad" ? "" : `Active in ${it.ads.length}/${c.ads || it.ads.length} ads · `}${age == null ? "" : `${age} d old${stages.length ? " · " : ""}`}${stages.map((s) => `<span class="cr-stage">${esc(s)}</span>`).join(" ")}</p>
     <dl class="cr-met">${met.map(([mk, v, p]) => `<div><dt>${esc(CR_M[mk][0])}</dt><dd>${crFmt(mk, v, true)} ${mk === "spend" ? "" : crDelta(mk, v, p)}</dd></div>`).join("")}</dl>
     <div class="cr-cfoot">${crSpark(it.daily && it.daily.spend)}${embedded || !CR.tg ? "" : '<button type="button" class="cr-link" data-edit>Edit tags</button>'}</div></div></article>`;
 }
@@ -323,7 +377,7 @@ function crTable(list, u0) {
   const head = `<tr><th class="text" scope="col">Creative</th><th class="text" scope="col">Quadrant</th><th scope="col">Trend</th>${cols.map((k) => `<th scope="col"><button type="button" class="cr-sort" data-sort="${k}" aria-pressed="${CR.sort === k}">${esc(CR_M[k][0])}${CR.sort === k ? (CR.desc ? " ↓" : " ↑") : ""}</button></th>`).join("")}<th scope="col"><button type="button" class="cr-sort" data-sort="launch">Launched${CR.sort === "launch" ? (CR.desc ? " ↓" : " ↑") : ""}</button></th></tr>`;
   const body = list.slice(0, CR.limit).map((it) => {
     const { c, name } = crInfo(it);
-    return `<tr data-item="${esc(it.key)}" data-unit="${esc(it.unit)}"><td class="text cr-name">${crThumb(c, "sm")}<span><span class="cr-n" title="${esc(name)}" data-opens>${esc(name)}</span><br><span class="sub">${esc(CR.v.units[it.unit].label)} · ${esc(c.format || "?")}</span></span></td><td class="text">${crQBadge(it)}${crFlame(it)}</td><td>${crSpark(it.daily && it.daily.spend, 70, 18)}</td>${cols.map((k) => `<td${crHeat(all[k], val(it, k), CR_M[k][2])}>${crFmt(k, val(it, k))}${k === "spend" || k === "freq" ? "" : `<br>${crDelta(k, val(it, k), pval(it, k))}`}</td>`).join("")}<td>${it.launch ? esc(it.launch.slice(0, 10)) : "–"}</td></tr>`;
+    return `<tr data-item="${esc(it.key)}" data-unit="${esc(it.unit)}"><td class="text cr-name">${crThumb(c, "sm")}<span><span class="cr-n" title="${esc(name)}" data-opens>${esc(name)}</span><br><span class="sub">${esc(crU(it).label)} · ${esc(c.format || "?")}</span></span></td><td class="text">${crQBadge(it)}${crFlame(it)}</td><td>${crSpark(it.daily && it.daily.spend, 70, 18)}</td>${cols.map((k) => `<td${crHeat(all[k], val(it, k), CR_M[k][2])}>${crFmt(k, val(it, k))}${k === "spend" || k === "freq" ? "" : `<br>${crDelta(k, val(it, k), pval(it, k))}`}</td>`).join("")}<td>${it.launch ? esc(it.launch.slice(0, 10)) : "–"}</td></tr>`;
   }).join("");
   return `<div class="table-wrap cr-tbl"><table><thead>${head}</thead><tbody>${body || `<tr><td colspan="${cols.length + 4}" class="text na">No creatives match.</td></tr>`}</tbody></table></div>`;
 }
@@ -368,42 +422,55 @@ function crFormatTable(acct) {
 }
 
 function crPivot(list, u0) {
-  const k = u0 && u0.goal ? "cpr" : "roas";
+  const goals = new Set(list.flatMap((it) => it.parts || [it]).map((it) => CR.v.units[it.unit].goal || ""));
+  const goal = goals.size === 1 ? [...goals][0] : "", k = goals.size > 1 ? null : goal ? "cpr" : "roas"; // campaigns with different goals share no cost per result
   const groups = new Map();
-  for (const it of list) {
+  for (const it of CR.pivot === "stage" ? list.flatMap((x) => x.parts || [x]) : list) {
     const t = crTag(it, CR.pivot);
     const gq = groups.get(t) || { t, n: 0, win: 0, s: {}, ps: {} };
-    gq.n++; if (it.quadrant === "Winner" || it.quadrant === "Scale") gq.win++;
+    gq.n++; if (crIsIn(it, "Winner") || crIsIn(it, "Scale")) gq.win++;
     for (const [f, v] of Object.entries(it.s)) gq.s[f] = (gq.s[f] || 0) + v;
     if (it.ps) for (const [f, v] of Object.entries(it.ps)) gq.ps[f] = (gq.ps[f] || 0) + v;
     groups.set(t, gq);
   }
-  const res = { atc: "atc", lpv: "lpv", thruplay: "thru" }[u0 && u0.goal] || null;
+  const res = CR_RES[goal] || null;
   const der = (s) => (!s.spend && !s.imp ? null : { roas: s.spend ? s.val / s.spend : null, cpa: s.pur ? s.spend / s.pur : null, ctr: s.imp ? s.link / s.imp : null, hook: s.imp ? s.v3s / s.imp : null, cpr: res && s[res] ? s.spend / s[res] : null });
   const rows = [...groups.values()].map((g) => ({ ...g, m: der(g.s), pm: der(g.ps) })).sort((a, b) => b.s.spend - a.s.spend);
   const total = rows.reduce((t, r) => t + r.s.spend, 0);
-  const main = rows.map((r) => r.m[k]);
-  const cols = [k, ...(k === "roas" ? ["cpa"] : []), "ctr", "hook"];
+  const main = rows.map((r) => r.m && r.m[k]);
+  const cols = [...(k ? [k] : []), ...(k === "roas" ? ["cpa"] : []), "ctr", "hook"];
   const head = `<tr><th class="text" scope="col">${esc((CR_PIVOTS.find((p) => p[0] === CR.pivot) || [, ""])[1])}</th><th scope="col">Creatives</th><th scope="col">Winners + Scale</th><th scope="col">Spend</th><th scope="col">Spend %</th>${cols.map((c) => `<th scope="col">${esc(CR_M[c][0])}</th>`).join("")}</tr>`;
   const body = rows.slice(0, 40).map((r) => `<tr><td class="text">${esc(r.t)}</td><td>${r.n}</td><td>${r.win}</td><td>${crFmt("spend", r.s.spend)}</td><td>${crFmt("share", total ? r.s.spend / total : null)}</td>${cols.map((c) => `<td${c === k ? crHeat(main, r.m[c], CR_M[c][2]) : ""}>${crFmt(c, r.m[c])}<br>${crDelta(c, r.m[c], r.pm && r.pm[c])}</td>`).join("")}</tr>`).join("");
   return `<div class="table-wrap"><table><thead>${head}</thead><tbody>${body || '<tr><td colspan="9" class="text na">No creatives match.</td></tr>'}</tbody></table></div>`;
 }
 
+// each stage's own line, with its own target, under the creative's total
+function crStageTable(all) {
+  const anyGoal = all.parts.some((p) => CR.v.units[p.unit].goal), total = all.s.spend;
+  const cols = anyGoal ? ["results", "cpr", "ctr", "hook", "cpm"] : ["roas", "cpa", "pur", "val", "ctr", "hook"];
+  const val = (it, k) => (k in it.m ? it.m[k] : it.s[k]), pv = (it, k) => (it.pm && k in it.pm ? it.pm[k] : it.ps ? it.ps[k] : null);
+  const row = (it, name, u) => `<tr class="${u ? "" : "total"}"><td class="text">${u ? `<button type="button" class="cr-link" data-du="${esc(it.unit)}">${esc(name)}</button><br>${crQBadge(it)}` : `<b>${esc(name)}</b>`}</td><td>${crFmt("spend", it.s.spend)}<br><span class="sub">${crFmt("share", total ? it.s.spend / total : null)}</span></td>${cols.map((k) => `<td>${crFmt(k, val(it, k))}<br>${k === "roas" && u ? `<span class="sub">target ${crFmt("roas", u.line)}</span>` : crDelta(k, val(it, k), pv(it, k))}</td>`).join("")}</tr>`;
+  return `<h4>By ${anyGoal ? "campaign" : "stage"}</h4><div class="table-wrap cr-stab"><table><thead><tr><th class="text" scope="col">${anyGoal ? "Campaign" : "Stage"}</th><th scope="col">Spend</th>${cols.map((k) => `<th scope="col">${esc(CR_M[k][0])}</th>`).join("")}</tr></thead><tbody>${row(all, "Overall")}${all.parts.map((p) => row(p, CR.v.units[p.unit].label, CR.v.units[p.unit])).join("")}</tbody></table></div>`;
+}
+
 function crDetail(it) {
-  const u = CR.v.units[it.unit], { c, name } = crInfo(it), { ad } = crIndex(CR.page);
-  const k = crMetricOf(u);
-  const elsewhere = CR.v.items.filter((x) => x.key === it.key && x.unit !== it.unit);
+  const u = crU(it), { c, name } = crInfo(it), { ad } = crIndex(CR.page);
+  const k = crMetricOf(u), all = crMerged(u.account).get(it.key);
+  const elsewhere = CR.v.items.filter((x) => x.key === it.key && CR.v.units[x.unit].account !== u.account);
   const adRows = it.ads.map((a) => ad.get(a)).filter(Boolean);
-  const mm = [["spend", "Spend"], [k], ["cpa"], ["pur"], ["val"], ["ctr"], ["cpm"], ["hook"], ["hold"], ["avg_watch"], ["atc"], ["lpv"]];
-  const val = (m) => (m in it.m && m !== "spend" ? it.m[m] : it.s[{ atc: "atc", lpv: "lpv" }[m] || m]);
+  const mm = ["spend", ...(k ? [k] : []), ...(u.goal ? ["results"] : []), "cpa", "pur", "val", "ctr", "cpm", "hook", "hold", "avg_watch", "atc", "lpv"];
+  const val = (m) => (m in it.m && m !== "spend" ? it.m[m] : it.s[m]);
   const pval = (m) => (m in (it.pm || {}) && m !== "spend" ? it.pm[m] : it.ps ? it.ps[m] : null);
+  const tabs = all && all.parts && all.parts.length > 1 ? `<div class="seg cr-dtabs" role="group" aria-label="Show">${[["all", all.parts.some((p) => CR.v.units[p.unit].goal) ? "All campaigns" : "All stages"], ...all.parts.map((p) => [p.unit, CR.v.units[p.unit].label])].map(([uk, l]) => `<button type="button" data-du="${esc(uk)}" aria-pressed="${uk === it.unit}">${esc(l)}</button>`).join("")}</div>` : "";
   return `<div class="cr-detail" role="dialog" aria-label="${esc(name)}"><button type="button" class="cr-x" aria-label="Close">×</button>
-    <div class="cr-dhead"><span class="cr-dmedia">${crThumb(c, "lg")}${crPlayBtn(it, c, name)}</span><div><h3>${esc(name)}</h3><p>${crQBadge(it)} ${crFlame(it)}</p><p class="sub">${esc(crWhy(it))}</p>${it.fatigue && it.fatigue.length ? `<p class="sub">Fatigue: frequency ${crFmt("freq", it.freq)}; ${esc(it.fatigue.join(", "))} against the comparison.</p>` : ""}</div></div>
-    <dl class="cr-met wide">${mm.map(([m]) => `<div><dt>${esc(CR_M[m][0])}</dt><dd>${crFmt(m, val(m))} ${m === "spend" ? "" : crDelta(m, val(m), pval(m))}</dd></div>`).join("")}<div><dt>Frequency (7d)</dt><dd>${crFmt("freq", it.freq)}</dd></div>${it.hook_score != null ? `<div><dt>Hook score</dt><dd>${it.hook_score}/100</dd></div>` : ""}</dl>
+    <div class="cr-dhead"><span class="cr-dmedia">${crThumb(c, "lg")}${crPlayBtn(it, c, name)}</span><div><h3>${esc(name)}</h3><p class="cr-badges">${crQBadge(it)} ${crFlame(it)}</p>${it.parts ? "" : `<p class="sub">${esc(u.label)}: ${esc(crWhy(it))}</p>`}${it.fatigue && it.fatigue.length ? `<p class="sub">Fatigue: ${it.parts ? "" : `frequency ${crFmt("freq", it.freq)}; `}${esc(it.fatigue.join(", "))} against the comparison.</p>` : ""}</div></div>
+    ${tabs}
+    <dl class="cr-met wide">${mm.map((m) => `<div><dt>${esc(CR_M[m][0])}</dt><dd>${crFmt(m, val(m))} ${m === "spend" ? "" : crDelta(m, val(m), pval(m))}</dd></div>`).join("")}<div><dt>Frequency (7d)</dt><dd>${crFmt("freq", it.freq)}</dd></div>${it.hook_score != null ? `<div><dt>Hook score</dt><dd>${it.hook_score}/100</dd></div>` : ""}</dl>
+    ${it.parts ? crStageTable(it) + `<ul class="notes">${it.parts.map((p) => `<li><b>${esc(CR.v.units[p.unit].label)}</b>: ${esc(crWhy(p))}</li>`).join("")}</ul>` : ""}
     <div id="cr-dtags"></div>
     ${c.body || c.title ? `<h4>Copy</h4><p class="cr-copy">${c.title ? `<b>${esc(c.title)}</b><br>` : ""}${esc(c.body || "")}</p><p class="sub">${c.cta ? `CTA ${esc(c.cta.replace(/_/g, " ").toLowerCase())} · ` : ""}${c.variants > 1 ? `${c.variants} copy variants (Advantage+ creative)` : "one copy"}${c.partnership ? " · partnership ad" : ""}</p>` : ""}
     ${c.hidden ? '<p class="sub">Meta hides this creative\'s media from the API (partnership privacy check); it is grouped by its ad name.</p>' : ""}
-    <h4>Also running in</h4>${elsewhere.length ? `<ul class="notes">${elsewhere.map((x) => { const xu = CR.v.units[x.unit], xk = crMetricOf(xu); return `<li>${esc(xu.account_label)} · ${esc(xu.label)}: ${crFmt("spend", x.s.spend)} spend, ${esc(CR_M[xk][0])} ${crFmt(xk, x.m[xk])} · ${esc(x.quadrant)}</li>`; }).join("")}</ul>` : '<p class="sub">Only here in these dates.</p>'}
+    ${elsewhere.length ? `<h4>Also in the other account</h4><ul class="notes">${elsewhere.map((x) => { const xu = CR.v.units[x.unit], xk = crMetricOf(xu); return `<li>${esc(xu.account_label)} · ${esc(xu.label)}: ${crFmt("spend", x.s.spend)} spend, ${esc(CR_M[xk][0])} ${crFmt(xk, x.m[xk])} · ${esc(x.quadrant)}</li>`; }).join("")}</ul>` : ""}
     <h4>Ads (${adRows.length})</h4><ul class="notes">${adRows.slice(0, 30).map((a) => `<li><a href="https://adsmanager.facebook.com/adsmanager/manage/ads?act=${encodeURIComponent(a.account.replace("act_", ""))}&selected_ad_ids=${encodeURIComponent(a.id)}" target="_blank" rel="noopener">${esc(a.name)}</a><br><span class="sub">${esc(a.campaign)}${a.created ? ` · launched ${esc(a.created.slice(0, 10))}` : ""}</span></li>`).join("")}</ul></div>`;
 }
 
@@ -421,12 +488,11 @@ function crBody(host, P, c, g) {
   const units = crUnitsOf(CR.acct);
   if (CR.unit !== "all" && !units.some((u) => u.key === CR.unit)) CR.unit = "all";
   const u0 = CR.unit === "all" ? (units.length && units.every((u) => !!u.goal === !!units[0].goal) ? units[0] : null) : V.units[CR.unit];
-  const { list, counts } = crItems(CR.acct, CR.unit);
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const { list, counts, total, several } = crItems(CR.acct, CR.unit);
   const attr = Object.keys(P.accounts[CR.acct].attribution || {})[0];
   const mixed = MK.phase === "all" && c.groups.length > 1;
   const acctSel = `<div class="seg" id="cr-acct" role="group" aria-label="Account">${accts.map((a) => `<button type="button" data-acct="${a}" aria-pressed="${a === CR.acct}">${esc(P.accounts[a].label)}</button>`).join("")}</div>`;
-  const unitSel = `<label class="cr-sel">Stage <select id="cr-unit"><option value="all">All ${units.length > 1 ? `(${units.length})` : ""}</option>${units.map((u) => `<option value="${esc(u.key)}" ${u.key === CR.unit ? "selected" : ""}>${esc(u.label)}${u.goal ? ` (${u.goal.toUpperCase()})` : ""}</option>`).join("")}</select></label>`;
+  const unitSel = crUnitSel(units);
   const grp = `<div class="seg" id="cr-group" role="group" aria-label="Group by">${[["creative", "Creative"], ["ad", "Ad"]].map(([k, l]) => `<button type="button" data-g="${k}" aria-pressed="${CR.group === k}">${l}</button>`).join("")}</div>`;
   const filters = `<div class="tab-filters"><div class="filter-row">${acctSel}${unitSel}${grp}${mixed ? `<span class="spill late" title="Sale and BAU days are mixed in these dates and the comparison; pick Sale days or BAU days for like-for-like."><i></i>Mixes sale and BAU days</span>` : ""}</div>${crChips()}</div>`;
   const ft = crFormatTable(CR.acct);
@@ -434,7 +500,7 @@ function crBody(host, P, c, g) {
   const shown = CR.unit === "all" ? units : units.filter((u) => u.key === CR.unit);
   const sumRows = shown.slice(0, 12).map((u) => `<tr><td class="text">${esc(u.label)}${u.goal ? ` <span class="sub">${esc(u.goal.toUpperCase())}</span>` : ""}</td><td>${crFmt("spend", u.totals.spend)}</td><td>${u.metric === "cpr" ? crFmt("cpr", u.m.cpr) + `<br><span class="sub">line ${crFmt("cpr", u.line)}</span>` : crFmt("roas", u.m.roas) + `<br><span class="sub">benchmark ${crFmt("roas", u.line)}</span>`}</td><td>${u.n}</td>${["Winner", "Scale", "Bleeding", "Retire"].map((q) => `<td>${u.counts[q]}</td>`).join("")}<td>${u.ungated + u.counts.Learning}</td><td>${crFmt("share", u.top3_share)}</td><td class="${u.bleeding ? "down" : ""}">${crFmt("spend", u.bleeding)}</td></tr>`).join("");
   const summary = `<div class="table-wrap"><table><thead><tr><th class="text" scope="col">Group</th><th scope="col">Spend</th><th scope="col">Return</th><th scope="col">Creatives</th><th scope="col">Winner</th><th scope="col">Scale</th><th scope="col">Bleeding</th><th scope="col">Retire</th><th scope="col">Not judged</th><th scope="col">Top 3 share</th><th scope="col">Bleeding ₹</th></tr></thead><tbody>${sumRows || '<tr><td colspan="11" class="text na">No spend in these dates.</td></tr>'}</tbody></table></div><p class="legend-note">Not judged = Learning (under ${P.settings.gates.learning_hours} h) or Not enough data (Sales: ${P.settings.gates.sales_min_purchases}+ purchases or spend ≥ ${P.settings.gates.sales_spend_x_cpa}× CPA; Top Funnel: ${P.settings.gates.tf_min_results}+ results or spend ≥ ${P.settings.gates.tf_spend_x_cpr}× cost per result). Top 3 share = spend on the three biggest creatives.</p>`;
-  const pills = `<div class="seg cr-pills" id="cr-quad" role="group" aria-label="Quadrant">${[["all", `All ${total}`], ...CR_QUADS.map((q) => [q, `${q === "Winner" ? "Winners" : q} ${counts[q]}`])].map(([k, l]) => `<button type="button" data-q="${esc(k)}" aria-pressed="${CR.quad === k}">${esc(l)}</button>`).join("")}</div>`;
+  const pills = `<div class="seg cr-pills" id="cr-quad" role="group" aria-label="Quadrant">${[["all", `All ${total}`], ...CR_QUADS.map((q) => [q, `${q === "Winner" ? "Winners" : q} ${counts[q]}`])].map(([k, l]) => `<button type="button" data-q="${esc(k)}" aria-pressed="${CR.quad === k}">${esc(l)}</button>`).join("")}</div>${several ? '<p class="legend-note">One row per creative, added up over its stages. It is judged in each stage on that stage\'s target, so it can count under more than one label. Open it to see each stage.</p>' : ""}`;
   const views = `<div class="seg" id="cr-view" role="group" aria-label="View">${[["grid", "Grid"], ["table", "Table"], ["scatter", "Scatter"]].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${CR.view === k}">${l}</button>`).join("")}</div>`;
   const sortSel = `<label class="cr-sel">Sort <select id="cr-sort">${["spend", "roas", "cpa", "cpr", "ctr", "hook", "freq", "launch"].map((k) => `<option value="${k}" ${CR.sort === k ? "selected" : ""}>${esc(k === "launch" ? "Launch date" : CR_M[k][0])}</option>`).join("")}</select></label><label class="cr-sel"><input type="checkbox" id="cr-ungated" ${CR.ungated ? "checked" : ""}> Show not-judged when sorting by a rate</label>`;
   let perf;
@@ -463,13 +529,16 @@ function crOpenItem(it, { edit = false, back = null } = {}) {
   d.querySelector(".cr-x").addEventListener("click", close);
   d.querySelector(".cr-scrim").addEventListener("click", close);
   d.querySelector("[data-play]")?.addEventListener("click", (ev) => { const b = ev.currentTarget; crPlay(b.dataset.play, b.dataset.name, b); });
+  d.querySelectorAll("[data-du]").forEach((b) => b.addEventListener("click", () => { const x = crFind2(it, b.dataset.du); if (x) crOpenItem(x, { back }); }));
   if (back) { const b = document.createElement("button"); b.type = "button"; b.className = "cr-link cr-back"; b.textContent = "← Back to the list"; b.addEventListener("click", back); d.querySelector(".cr-detail").prepend(b); }
   crTagsPanel(d.querySelector("#cr-dtags"), it, edit);
   d.querySelector(".cr-x").focus({ preventScroll: true });
 }
+// the same creative in another of its stages, or over all of them
+const crFind2 = (it, unit) => (unit === "all" ? crMerged(crU(it).account).get(it.key) : CR.v.items.find((x) => x.key === it.key && x.unit === unit));
 // cards and rows marked data-item open the panel
 function crBindItems(host, opt = {}) {
-  const open = (el, edit) => { const it = CR.v.items.find((x) => x.key === el.dataset.item && x.unit === el.dataset.unit); if (it) crOpenItem(it, { ...opt, edit }); };
+  const open = (el, edit) => { const it = crFind(el.dataset.item, el.dataset.unit); if (it) crOpenItem(it, { ...opt, edit }); };
   host.querySelectorAll("[data-item]").forEach((el) => {
     el.addEventListener("click", (ev) => { if (ev.target.closest("[data-edit]")) open(el, true); else if (!ev.target.closest("a,button")) open(el, false); });
     el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.target.closest("a,button")) open(el, false); });
@@ -480,7 +549,7 @@ function crBind(host, P, c, g, shown) {
   const again = () => crBody(host, P, c, g);
   const refetch = () => R.creative(P);
   host.querySelector("#cr-acct")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-acct]"); if (b) { CR.acct = b.dataset.acct; CR.unit = "all"; CR.limit = 60; again(); } });
-  host.querySelector("#cr-unit")?.addEventListener("change", (ev) => { CR.unit = ev.target.value; CR.limit = 60; again(); });
+  crUnitBind(host, (u) => { CR.unit = u; CR.limit = 60; again(); });
   host.querySelector("#cr-group")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-g]"); if (b && b.dataset.g !== CR.group) { CR.group = b.dataset.g; refetch(); } });
   host.querySelector("#cr-quad")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-q]"); if (b) { CR.quad = b.dataset.q; again(); } });
   host.querySelector("#cr-view")?.addEventListener("click", (ev) => { const b = ev.target.closest("button[data-v]"); if (b) { CR.view = b.dataset.v; crSave(); again(); } });

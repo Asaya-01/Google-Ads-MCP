@@ -48,7 +48,7 @@ import requests
 
 from .. import meta, secrets, settings
 from ..store import default_store
-from . import docs, meta_pull, model, overrides, play, tags
+from . import docs, families, meta_pull, model, overrides, play, tags
 from .job import OBJECTS, PAGE, THUMB, get_bytes
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -388,6 +388,12 @@ def _needs(rec: dict | None, sig: str, recheck: bool) -> bool:
     return recheck and rec.get("video") == "not shared"
 
 
+def _known_elsewhere(items: dict, k: str, creative: dict) -> bool:
+    """Another upload of the same creative was already looked at: its tags
+    are used (tags.index_rec), so this one is not paid for again."""
+    return k not in items and any((items.get(m) or {}).get("state") in ("tagged", "declined", "no asset") for m in creative.get("members", []))
+
+
 def make_client(ccfg: dict):
     key = secrets.get_secret(ccfg["ai"]["api_key_secret"])
     if not key:
@@ -413,13 +419,14 @@ def run(store=None, now: dt.datetime | None = None, ai: bool = True, recheck: bo
     page = store.get_json(PAGE)
     if not page:
         raise SystemExit("pages/creative.json is not built yet: run the Creative job first")
+    page = families.apply(page, cfg)
     objects = (store.get_json(OBJECTS) or {}).get("ads", {})
     index = store.get_json(INDEX) or {"items": {}}
     items = index["items"]
     ledger = Ledger(store, ccfg, now)
     tops = tags.top_ads(page)
     order = ranked(page, ecfg["rank_days"])
-    todo = [k for k in order if _needs(items.get(k), signature(k, page["creatives"][k]), recheck)]
+    todo = [k for k in order if not _known_elsewhere(items, k, page["creatives"][k]) and _needs(items.get(k), signature(k, page["creatives"][k]), recheck)]
     batch = todo[: limit or ecfg["max_per_run"]]
 
     token = secrets.get_secret(cfg["meta"]["token_secret"])
@@ -508,16 +515,17 @@ def run(store=None, now: dt.datetime | None = None, ai: bool = True, recheck: bo
     index["updated_at"] = dt.datetime.now(IST).isoformat(timespec="seconds")
     store.put_json(INDEX, index)
 
-    left = [k for k in order if _needs(items.get(k), signature(k, page["creatives"][k]), False)]
-    videos = [items[k].get("video") for k in order if k in items and items[k].get("video")]
+    left = [k for k in order if not _known_elsewhere(items, k, page["creatives"][k]) and _needs(items.get(k), signature(k, page["creatives"][k]), False)]
+    recs = [tags.index_rec(items, k, page["creatives"][k]) or {} for k in order]
+    videos = [r["video"] for r in recs if r.get("video")]
     log.append("this run: " + ", ".join(f"{v} {k}" for k, v in done.items() if v) if any(done.values()) else "this run: nothing to tag")
     if stopped:
         log.append(f"stopped at {stopped}")
     status = {
         "ran_at": now.isoformat(timespec="seconds"),
         "creatives": len(order), "backlog": len(left),
-        "tagged": sum(1 for k in order if (items.get(k) or {}).get("state") == "tagged"),
-        "no_asset": sum(1 for k in order if (items.get(k) or {}).get("state") == "no asset"),
+        "tagged": sum(1 for r in recs if r.get("state") == "tagged"),
+        "no_asset": sum(1 for r in recs if r.get("state") == "no asset"),
         "videos": len(videos), "videos_read": videos.count("read"),
         "month": ledger.month, "spent_inr": round(ledger.inr, 2), "cap_inr": ccfg["ai"]["monthly_cap_inr"], "calls": ledger.row["calls"],
         "stopped": stopped, "errors": errors, "log": log,

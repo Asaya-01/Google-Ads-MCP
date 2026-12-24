@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 
 from .. import settings
-from . import model
+from . import families, model
 from .engine import SUMS
 
 ROW_MAP = {"spend": "spend", "imp": "impressions", "link": "link_clicks", "out": "outbound", "pur": "purchases",
@@ -135,7 +135,7 @@ def build(days: dict[str, list[dict]], objects: dict, reach: dict | None, cfg: d
     accounts = {a: {"label": v["label"], "role": v["role"],
                     "attribution": dict(sorted((attribution.get(a) or {}).items(), key=lambda kv: -kv[1]))}
                 for a, v in ccfg["accounts"].items()}
-    return {
+    return families.apply({
         "title": "Creative",
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "as_of": dates[-1] if dates else None,
@@ -157,4 +157,4 @@ def build(days: dict[str, list[dict]], objects: dict, reach: dict | None, cfg: d
             "CTR here is link clicks ÷ impressions (the Marketing tab's Meta CTR counts all clicks).",
             "Frequency is the creative's biggest-spend ad over the last 7 days (reach does not add up across ads).",
         ],
-    }
+    }, cfg)

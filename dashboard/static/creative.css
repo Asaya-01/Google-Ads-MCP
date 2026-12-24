@@ -56,7 +56,8 @@
 .cr-thumb.sm { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex: none; background: var(--accent-wash); }
 .cr-thumb.lg { width: 120px; height: 120px; border-radius: 10px; object-fit: cover; flex: none; background: var(--accent-wash); }
 .cr-tbl td.cr-name { display: flex; gap: 8px; align-items: center; min-width: 240px; max-width: 360px; }
-.cr-tbl .cr-n { overflow-wrap: anywhere; }
+.cr-tbl .cr-n { overflow-wrap: anywhere; white-space: normal; }
+.cr-tbl td.cr-name > span:last-child { min-width: 0; }
 .cr-tbl tbody tr { cursor: pointer; }
 .cr-tbl td span.up, .cr-tbl td span.down, .cr-tbl td span.flat { font-size: 11px; white-space: nowrap; }
 .cr-sort { font: inherit; font-weight: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; white-space: nowrap; }
@@ -203,3 +204,19 @@
 .cp-card a.cp-watch { display: inline-block; padding: 8px 12px; border-radius: 8px; background: var(--accent); color: var(--surface); font-weight: 600; text-decoration: none; }
 .cr-tots details { grid-column: 1 / -1; }
 .cr-el th.text { text-align: left; }
+
+/* one creative over its stages */
+.cr-dtabs{flex-wrap:wrap;margin:10px 0;border-radius:18px}
+.cr-stab td{vertical-align:top;white-space:nowrap}
+.cr-stab td.text{white-space:normal;min-width:120px}
+.cr-stab tr.total td{border-bottom:2px solid var(--line,#ddd)}
+.cr-stab .cr-q{display:inline-block;margin-top:3px}
+/* competitor cards with a picture */
+.cp-pic{display:block;position:relative}
+.cp-pic .cr-play{pointer-events:none}
+.cp-find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.cp-find button { font: inherit; font-size: 13px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.cp-find button:disabled { opacity: .6; cursor: default; }
+.cr-badges .cr-q { margin: 0 4px 3px 0; }
+.cr-stab .cr-link { text-align: left; }
+.cr-stab + .notes { margin-top: 10px; }

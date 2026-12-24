@@ -190,12 +190,12 @@ FB = "https://video-lga3-1.xx.fbcdn.net/v/"
 def test_an_ad_gives_its_videos_and_pictures_in_order():
     from app.creative import ad_media as M
 
-    got = M.items({"snapshot": {
+    got = M.items({
         "videos": [{"video_hd_url": FB + "a.mp4?oe=1", "video_sd_url": FB + "as.mp4", "video_preview_image_url": FB + "a.jpg"}],
         "images": [{"original_image_url": "", "resized_image_url": FB + "b.jpg"}],
         "cards": [{"video_hd_url": None, "video_sd_url": FB + "c.mp4"}, {"original_image_url": FB + "b.jpg?again"},
                   {"original_image_url": "https://evil.example/x.jpg"}, {"video_hd_url": "javascript:alert(1)"}],
-        "extra_images": None}})
+        "extra_images": None})
     assert [(i["type"], i["url"]) for i in got] == [("video", FB + "a.mp4?oe=1"), ("image", FB + "b.jpg"), ("video", FB + "c.mp4")]
     assert got[0]["alt"] == FB + "as.mp4" and got[0]["poster"] == FB + "a.jpg" and got[2]["alt"] is None
 
@@ -206,10 +206,10 @@ def test_a_lookup_is_kept_until_its_links_run_out(tmp_path, monkeypatch):
     st, asked, now = LocalStore(str(tmp_path)), [], 1_800_000_000
     doc = {"success": True, "snapshot": {"videos": [{"video_hd_url": f"{FB}a.mp4?oe={now + 7200:X}"}]}}
     monkeypatch.setattr(M.requests, "get", lambda url, **k: asked.append(k) or Answer(200, doc))
-    a = M.resolve(st, "k", "123", now)
-    assert a["until"] == now + 3600 and M.resolve(st, "k", "123", now + 3000) == a and len(asked) == 1
+    a = M.resolve(st, "k", "123", PAGE, now)
+    assert a["until"] == now + 3600 and M.resolve(st, "k", "123", PAGE, now + 3000) == a and len(asked) == 1
     assert asked[0]["params"] == {"id": "123"}  # nothing but the public ad id
-    M.resolve(st, "k", "123", now + 3700)
+    M.resolve(st, "k", "123", PAGE, now + 3700)
     assert len(asked) == 2
 
 
@@ -221,10 +221,62 @@ def test_a_failed_lookup_says_why_and_is_not_kept(tmp_path, monkeypatch, answer,
     st = LocalStore(str(tmp_path))
     monkeypatch.setattr(M.requests, "get", lambda url, **k: answer)
     with pytest.raises(M.MediaError, match=says) as e:
-        M.resolve(st, "sekret", "123")
-    assert "sekret" not in str(e.value) and st.get_json(M.CACHE.format("123")) is None
+        M.resolve(st, "sekret", "123", PAGE)
+    assert "sekret" not in str(e.value) and M.load(st, PAGE) == {}
 
 
 def test_only_ads_in_the_ledger_can_be_looked_up():
     led = K.fold(None, sync(20, [ad(1, 19)], 1, themes={CC["competitor_themes"][0]["term"]: {"total": 1, "ads": [ad(2, 18)]}}))
-    assert K.ad_ids(led) == {"10001", "10002"} == {a["id"] for a in K.feed(led, CC)} and K.ad_ids(None) == set()
+    assert K.ad_pages(led) == {"10001": PAGE, "10002": PAGE} and {a["id"] for a in K.feed(led, CC)} == {"10001", "10002"} and K.ad_pages(None) == {}
+
+
+@pytest.mark.parametrize("snap, fmt", [
+    ({"display_format": "VIDEO", "videos": [{"video_sd_url": FB + "a.mp4"}]}, "Video"),
+    ({"display_format": "IMAGE", "images": [{"original_image_url": FB + "a.jpg"}]}, "Image"),
+    ({"display_format": "CAROUSEL", "cards": [{"video_sd_url": FB + "a.mp4"}, {"original_image_url": FB + "b.jpg"}]}, "Carousel"),
+    ({"display_format": "MULTI_IMAGES_CAROUSEL"}, "Carousel"),
+    ({"display_format": "DPA", "cards": [{"original_image_url": FB + "b.jpg"}]}, "Catalogue"),
+    ({"display_format": "DCO", "cards": [{"video_sd_url": FB + "a.mp4"}]}, "Video"),
+    ({"display_format": "DCO", "cards": [{"original_image_url": FB + "a.jpg"}]}, "Image"),
+    ({}, "Other")])
+def test_an_ads_format(snap, fmt):
+    from app.creative import ad_media as M
+
+    assert M.format_of(snap, M.items(snap)) == fmt
+
+
+def test_finding_formats_stops_when_done_or_at_the_cap_and_keeps_what_it_paid_for(tmp_path, monkeypatch):
+    from app.creative import ad_media as M
+
+    st, asked, now = LocalStore(str(tmp_path)), [], 1_800_000_000
+
+    def row(i):
+        return {"ad_archive_id": str(i), "snapshot": {"display_format": "IMAGE", "images": [{"original_image_url": f"{FB}{i}.jpg?oe={now + 7200:X}"}]}}
+
+    def get(url, params, **k):
+        asked.append(params)
+        n = int(params.get("cursor") or 0)
+        return Answer(200, {"success": True, "results": [row(n), row(900 + n)], "cursor": str(n + 1)})
+
+    monkeypatch.setattr(M.requests, "get", get)
+    ids = {"0", "1", "77"}
+    assert M.scan(st, "k", PAGE, ids, {"0", "1"}, now) == {"found": 2, "left": 0, "credits": 2}
+    assert set(M.load(st, PAGE)) == {"0", "1"}  # ads we do not list are not kept
+    assert M.scan(st, "k", PAGE, ids, {"0", "1"}, now)["credits"] == 0
+    assert M.scan(st, "k", PAGE, ids, {"77"}, now) == {"found": 0, "left": 1, "credits": M.MAX_PAGES}
+    assert asked[0]["pageId"] == PAGE and asked[0]["country"] == "IN" and "cursor" not in asked[0]
+
+    view = {"follow": [{"page_id": PAGE}], "feed": [{"id": "0"}, {"id": "77"}]}
+    M.annotate(st, view, now)
+    assert view["feed"][0]["format"] == "Image" and view["feed"][0]["thumb"].startswith(FB) and view["feed"][1] == {"id": "77", "format": None}
+    M.annotate(st, view2 := {"follow": view["follow"], "feed": [{"id": "0"}]}, now + 9000)
+    assert view2["feed"] == [{"id": "0", "format": "Image"}]  # the picture's link ran out, the format stays
+
+    def out(url, params, **k):
+        return get(url, params) if not params.get("cursor") else Answer(402)
+
+    monkeypatch.setattr(M.requests, "get", out)
+    st2 = LocalStore(str(tmp_path / "b"))
+    with pytest.raises(M.MediaError):
+        M.scan(st2, "k", PAGE, ids, {"0", "1"}, now)
+    assert set(M.load(st2, PAGE)) == {"0"}

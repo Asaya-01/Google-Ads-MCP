@@ -120,12 +120,17 @@ def parse(ad_name: str, campaign_name: str, cfg: dict) -> dict:
     return out
 
 
-def stripped(ad_name: str, cfg: dict) -> str:
-    """The ad name without its placement prefix and stage token: the last
-    resort for telling which ads carry the same creative."""
+def base(ad_name: str, cfg: dict) -> str:
+    """The ad name without its placement prefix and stage token."""
     ncfg = cfg["creative"]["names"]
     drop = {p.upper() for p in ncfg["placement_prefixes"]} | {s.upper() for s in ncfg["stage_tokens"]}
     toks = [t for t in (ad_name or "").split("_") if t]
     while toks and toks[0].upper() in drop:
         toks.pop(0)
-    return "_".join(t for t in toks if t.upper() not in {s.upper() for s in ncfg["stage_tokens"]}).upper()
+    return "_".join(t for t in toks if t.upper() not in {s.upper() for s in ncfg["stage_tokens"]})
+
+
+def stripped(ad_name: str, cfg: dict) -> str:
+    """base() in capitals: the last resort for telling which ads carry the
+    same creative."""
+    return base(ad_name, cfg).upper()

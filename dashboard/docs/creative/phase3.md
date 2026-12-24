@@ -30,12 +30,13 @@ The dashboard itself never scrapes facebook.com and keeps no copies of competito
 **Playing their ads in the page (optional, off by default).** Meta gives no media for other brands' ads and forbids framing its pages (`X-Frame-Options: DENY`), so in-page playback needs a third party: `app/creative/ad_media.py` asks [ScrapeCreators](https://docs.scrapecreators.com/v1/facebook/adLibrary/ad) for one ad, by its public id, when someone presses Watch ad.
 
 - **Turn on:** put the account's key in Secret Manager as `scrapecreators-api-key`. **Turn off:** disable that secret's versions. No redeploy either way. Without it, Watch ad opens the ad's Meta page in a small window (a new tab on phones).
-- **Cost:** prepaid credits, one per ad looked up. Links are kept (`creative/competitors/media/`) until Meta's signature on them nears its end, so replays are free. Nothing is looked up in the background.
+- **Formats:** Video / Image / Carousel / Catalogue in the Format filter come from the same service. **Find the format of … ads** reads each shown brand's live ads, newest first, one credit a page and at most 4 pages a brand; it also brings the cards' pictures. An ad with several versions counts as Video if any version is one. Formats are kept for good; watching an ad learns its format too.
+- **Cost:** prepaid credits, one per ad watched or list page read. Links are kept (`creative/competitors/media/<page id>.json`) until Meta's signature on them nears its end, so replays are free. Nothing is looked up in the background.
 - **Terms:** the service collects public Ad Library pages, which Meta's terms restrict, and its own terms leave that responsibility with the customer. Using it is the team's decision.
 
 **Storage.** Each sync is kept under `creative/competitors/raw/` and never overwritten; `creative/competitors/ledger.json` is folded from them. This replaces the BigQuery table in the brief. Files hold competitors' data: never commit one.
 
-**What the connector gives:** the live count, the newest 50 live ads (headline, launch time, link), listed inactive ads, and per theme how many live ads Meta's search finds. **Not given:** picture, format, video length, body copy, button, landing page, partnership label, spend, impressions.
+**What the connector gives:** the live count, the newest 50 live ads (headline, launch time, link), listed inactive ads, and per theme how many live ads Meta's search finds. **Not given (by Meta):** picture, format, video length, body copy, button, landing page, partnership label, spend, impressions.
 
 | Figure | Rule |
 |---|---|

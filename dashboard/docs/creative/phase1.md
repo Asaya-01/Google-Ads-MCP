@@ -143,3 +143,16 @@ The offline preview can carry the tab:
 STORE_DIR=/tmp/store python -m app.creative.job --rebuild   # after copying cache/creative/ there
 python -m app.preview --inputs DIR --d1 YYYY-MM-DD --out preview.html --creative /tmp/store/pages/creative.json
 ```
+
+## One creative over its stages (`app/creative/families.py`)
+
+Meta gives a video a new id each time it is uploaded, so the TOF, MOF and BOF copies of one video used to be three creatives. Creative ids are now joined when their ads have the same name apart from the placement prefix and stage token ("- Copy" ignored), end in a launch date, and are the same format. Catalogue ads and names without a date are never joined by name. The names decide it: a different date or a typo keeps two apart. Stage totals and the Formats sums don't change, only how many creatives they are counted as.
+
+| Stage picked | What is shown |
+|---|---|
+| All stages | one row per creative: sums over its stages, rates as sum ÷ sum. It keeps each stage's own label ("TOF · Winner"), because each stage has its own target; it has no overall label. Opening it lists every stage |
+| TOF / MOF / BOF / Catalog | only that stage's spend, results and label |
+
+A label filter or count under All stages includes a creative that has the label in any stage. Scatter stays one chart per stage. In Top Funnel, a creative that ran for different goals shows no overall cost per result. The two accounts are never added together.
+
+The main id is the one with the most spend; the others are in `creatives[id].members`. Tags saved under any of them still count, and the tagging job doesn't pay for a second copy.

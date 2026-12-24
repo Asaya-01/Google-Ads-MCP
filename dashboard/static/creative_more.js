@@ -2,7 +2,7 @@
 /* Launch Decay (app/creative/decay.py) and Competitor
    (app/creative/competitors.py). The server does the sums; this only draws. */
 CR.dc = { metric: null, window: 90 };
-CR.cp = { view: "feed", brand: "all", state: "all", days: "all", own: false, q: "", sort: "long", board: "", limit: 40, d: null, one: null };
+CR.cp = { view: "feed", brand: "all", state: "all", format: "all", days: "all", own: false, q: "", sort: "long", board: "", limit: 40, d: null, one: null };
 const crName = (key) => (CR.page.creatives[key] || {}).name || key;
 const crNameHtml = (key) => esc(crName(key)).replace(/_/g, "_<wbr>");
 const crUnitName = (u) => { const x = (CR.v.units || {})[u] || (CR.page.units || {})[u]; return x ? x.label : String(u).split("|")[1] || u; };
@@ -143,12 +143,29 @@ async function crCompetitor(host) {
     } catch (x) { msg.textContent = `That didn't upload: ${x.message}`; e.target.value = ""; }
   });
   host.querySelector("#cp-view")?.addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (b) { S.view = b.dataset.v; again(); } });
-  for (const [id, k] of [["cp-brand", "brand"], ["cp-state", "state"], ["cp-days", "days"], ["cp-sort", "sort"], ["cp-board", "board"], ["cp-one", "one"]]) host.querySelector("#" + id)?.addEventListener("change", (e) => { S[k] = e.target.value; S.limit = 40; again(); });
+  for (const [id, k] of [["cp-brand", "brand"], ["cp-state", "state"], ["cp-format", "format"], ["cp-days", "days"], ["cp-sort", "sort"], ["cp-board", "board"], ["cp-one", "one"]]) host.querySelector("#" + id)?.addEventListener("change", (e) => { S[k] = e.target.value; S.limit = 40; again(); });
   host.querySelector("#cp-own")?.addEventListener("change", (e) => { S.own = e.target.checked; again(); });
   host.querySelector("#cp-form")?.addEventListener("submit", (e) => { e.preventDefault(); S.q = e.target.elements.q.value.trim(); S.limit = 40; again(); });
+  host.querySelector("#cp-find")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget, out = host.querySelector("#cp-found");
+    btn.disabled = true;
+    let found = 0, used = 0, left = 0, said = "";
+    for (const b of cpTodo(d)) {
+      out.textContent = `Looking up ${b.brand}…`;
+      try {
+        const r = await fetch("/api/creative/competitors/formats", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page_id: b.page_id }) });
+        const x = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(x.detail || `HTTP ${r.status}`);
+        found += x.found; used += x.credits; left += x.left;
+      } catch (x) { said = `Stopped at ${b.brand}: ${x.message}`; break; }
+    }
+    S.found = `${said ? `${said} ` : ""}Found the format of ${cpNum(found)} ads for ${used} credit${used === 1 ? "" : "s"}.${left ? ` ${cpNum(left)} weren't in the service's list.` : ""}`;
+    S.d = null;
+    try { await again(); } catch (x) { out.textContent = `${S.found} Reload the page to see them.`; }
+  });
   host.querySelector("#cp-more")?.addEventListener("click", () => { S.limit += 40; again(); });
   host.querySelectorAll("[data-save]").forEach((b) => b.addEventListener("click", () => cpSave(b.dataset.save, again)));
-  host.querySelectorAll("[data-brand]").forEach((b) => b.addEventListener("click", () => { S.view = "feed"; S.brand = b.dataset.brand; S.own = true; S.q = b.dataset.q || ""; S.state = "all"; S.days = "all"; S.board = ""; again(); }));
+  host.querySelectorAll("[data-brand]").forEach((b) => b.addEventListener("click", () => { S.view = "feed"; S.brand = b.dataset.brand; S.own = true; S.q = b.dataset.q || ""; S.state = "all"; S.format = "all"; S.days = "all"; S.board = ""; again(); }));
 }
 
 function cpSave(ad, again) {
@@ -168,6 +185,11 @@ function cpSave(ad, again) {
 
 const cpOpt = (rows, cur) => rows.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? "selected" : ""}>${esc(l)}</option>`).join("");
 
+// brands on show with live ads whose format isn't known
+function cpTodo(d) {
+  const S = CR.cp;
+  return d.follow.filter((b) => d.feed.some((a) => a.brand === b.brand && a.state === "Live" && !a.format && (S.brand === "all" ? S.own || !a.own : a.brand === S.brand)));
+}
 function cpFeed(d) {
   const S = CR.cp, boards = d.boards || [], board = boards.find((b) => b.id === S.board);
   if (!board) S.board = "";
@@ -175,14 +197,21 @@ function cpFeed(d) {
   for (const a of d.feed) if (a.title && a.state === "Live") { const k = a.brand + "\n" + a.title.toLowerCase(); same[k] = (same[k] || 0) + 1; }
   const terms = S.q.toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
   const now = new Date(d.synced_at).getTime();
-  const list = d.feed.filter((a) => (board ? board.ads.includes(a.id) : (S.brand === "all" ? S.own || !a.own : a.brand === S.brand))
+  let list = d.feed.filter((a) => (board ? board.ads.includes(a.id) : (S.brand === "all" ? S.own || !a.own : a.brand === S.brand))
     && (S.state === "all" || a.state === S.state) && (S.days === "all" || now - new Date(a.start).getTime() <= Number(S.days) * 864e5)
     && (!terms.length || terms.some((t) => `${a.brand} ${a.title} ${a.body || ""}`.toLowerCase().includes(t))));
+  const nf = {}; // the formats on offer count the ads the other filters leave
+  for (const a of list) { const f = a.format || "Not known yet"; nf[f] = (nf[f] || 0) + 1; }
+  const fmts = ["Video", "Image", "Carousel", "Catalogue", "Other", "Not known yet"].filter((f) => nf[f] || f === S.format || ["Video", "Image", "Carousel"].includes(f));
+  const every = list.length;
+  if (S.format !== "all") list = list.filter((a) => (a.format || "Not known yet") === S.format);
+  const todo = cpTodo(d);
+  const unknown = d.feed.filter((a) => a.state === "Live" && !a.format && todo.some((b) => b.brand === a.brand)).length;
   const by = { long: (a, b) => (b.days ?? -1) - (a.days ?? -1) || (a.start < b.start ? -1 : 1), new: (a, b) => (a.start < b.start ? 1 : -1), brand: (a, b) => a.brand.localeCompare(b.brand) || (a.start < b.start ? 1 : -1) };
   list.sort(by[S.sort]);
-  const card = (a) => { const n = same[a.brand + "\n" + (a.title || "").toLowerCase()] || 0, saved = boards.some((b) => b.ads.includes(a.id)); return `<article class="cr-card cp-card"><div class="cr-cb"><div class="cr-badges"><span class="cp-dot ${a.state === "Live" ? "on" : ""}"></span><b>${esc(a.brand)}</b><span class="sub">${esc(a.state)}</span></div><p class="cp-title">${a.title ? esc(a.title) : '<span class="sub">No headline (Meta gives none for this ad)</span>'}</p>${a.body ? `<p class="sub cp-body">${esc(a.body)}</p>` : ""}<p class="sub">${a.days == null ? "Run time not known" : a.days < 1 ? "Running under a day" : `Seen running ${a.days} day${a.days === 1 ? "" : "s"}`} · since ${crDate(a.start)}${a.domain ? ` · ${esc(a.domain)}` : ""}${n > 1 ? `<br>${n} live ads with this headline` : ""}</p><div class="cr-cfoot"><a href="${cpLib(a.id)}" data-watch target="_blank" rel="noopener noreferrer" class="cp-watch">▶ Watch ad</a>${embedded ? "" : `<button type="button" class="cr-link" data-save="${esc(a.id)}">${saved ? "★ Saved" : "☆ Save"}</button>`}</div></div></article>`; };
-  const bar = `<div class="cp-bar"><label class="cr-sel">Brand <select id="cp-brand">${cpOpt([["all", "All"], ...d.brands.map((b) => [b.brand, b.brand])], S.brand)}</select></label><label class="cr-sel">Status <select id="cp-state">${cpOpt([["all", "All"], ["Live", "Live"], ["Stopped", "Stopped"], ["Not seen since", "Not seen since"]], S.state)}</select></label><label class="cr-sel">Launched in <select id="cp-days">${cpOpt([["all", "Any time"], ["1", "Last day"], ["7", "Last 7 days"], ["30", "Last 30 days"]], S.days)}</select></label><label class="cr-sel">Sort <select id="cp-sort">${cpOpt([["long", "Longest running"], ["new", "Newest"], ["brand", "Brand"]], S.sort)}</select></label>${boards.length ? `<label class="cr-sel">Board <select id="cp-board">${cpOpt([["", "None"], ...boards.map((b) => [b.id, `${b.name} (${b.ads.length})`])], S.board)}</select></label>` : ""}<label class="cp-chk"><input type="checkbox" id="cp-own" ${S.own ? "checked" : ""}> Include Asaya</label><form id="cp-form" class="cp-q"><input name="q" value="${esc(S.q)}" placeholder="Search: tan, underarm" aria-label="Search brand and headline; commas mean or"><button type="submit">Search</button></form></div>`;
-  return bar + `<p class="sub">${cpNum(list.length)} ads. Each sync lists a brand's newest 50 live ads, so older ones appear only as syncs add up. ${d.media ? "Watch ad plays the video here." : "Meta doesn't share the picture or video, so Watch ad opens it on Meta's own page. To play ads here, the video service's key has to be added once."}</p><div class="cr-grid">${list.slice(0, S.limit).map(card).join("") || '<p class="na">No ads match.</p>'}</div>${list.length > S.limit ? `<p><button type="button" class="cr-link" id="cp-more">Show more (${cpNum(list.length - S.limit)} left)</button></p>` : ""}`;
+  const card = (a) => { const n = same[a.brand + "\n" + (a.title || "").toLowerCase()] || 0, saved = boards.some((b) => b.ads.includes(a.id)); return `<article class="cr-card cp-card">${a.thumb ? `<a href="${cpLib(a.id)}" data-watch target="_blank" rel="noopener noreferrer" class="cr-media cp-pic" aria-label="Watch ad"><img class="cr-thumb" loading="lazy" alt="" src="${esc(a.thumb)}">${a.format === "Video" ? '<span class="cr-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>' : ""}</a>` : ""}<div class="cr-cb"><div class="cr-badges"><span class="cp-dot ${a.state === "Live" ? "on" : ""}"></span><b>${esc(a.brand)}</b><span class="sub">${esc(a.state)}</span>${a.format ? `<span class="cr-stage">${esc(a.format)}</span>` : ""}</div><p class="cp-title">${a.title ? esc(a.title) : '<span class="sub">No headline (Meta gives none for this ad)</span>'}</p>${a.body ? `<p class="sub cp-body">${esc(a.body)}</p>` : ""}<p class="sub">${a.days == null ? "Run time not known" : a.days < 1 ? "Running under a day" : `Seen running ${a.days} day${a.days === 1 ? "" : "s"}`} · since ${crDate(a.start)}${a.domain ? ` · ${esc(a.domain)}` : ""}${n > 1 ? `<br>${n} live ads with this headline` : ""}</p><div class="cr-cfoot"><a href="${cpLib(a.id)}" data-watch target="_blank" rel="noopener noreferrer" class="cp-watch">▶ Watch ad</a>${embedded ? "" : `<button type="button" class="cr-link" data-save="${esc(a.id)}">${saved ? "★ Saved" : "☆ Save"}</button>`}</div></div></article>`; };
+  const bar = `<div class="cp-bar"><label class="cr-sel">Brand <select id="cp-brand">${cpOpt([["all", "All"], ...d.brands.map((b) => [b.brand, b.brand])], S.brand)}</select></label><label class="cr-sel">Status <select id="cp-state">${cpOpt([["all", "All"], ["Live", "Live"], ["Stopped", "Stopped"], ["Not seen since", "Not seen since"]], S.state)}</select></label><label class="cr-sel">Format <select id="cp-format">${cpOpt([["all", `All (${cpNum(every)})`], ...fmts.map((f) => [f, `${f} (${cpNum(nf[f] || 0)})`])], S.format)}</select></label><label class="cr-sel">Launched in <select id="cp-days">${cpOpt([["all", "Any time"], ["1", "Last day"], ["7", "Last 7 days"], ["30", "Last 30 days"]], S.days)}</select></label><label class="cr-sel">Sort <select id="cp-sort">${cpOpt([["long", "Longest running"], ["new", "Newest"], ["brand", "Brand"]], S.sort)}</select></label>${boards.length ? `<label class="cr-sel">Board <select id="cp-board">${cpOpt([["", "None"], ...boards.map((b) => [b.id, `${b.name} (${b.ads.length})`])], S.board)}</select></label>` : ""}<label class="cp-chk"><input type="checkbox" id="cp-own" ${S.own ? "checked" : ""}> Include Asaya</label><form id="cp-form" class="cp-q"><input name="q" value="${esc(S.q)}" placeholder="Search: tan, underarm" aria-label="Search brand and headline; commas mean or"><button type="submit">Search</button></form></div>`;
+  return bar + `<p class="sub">${cpNum(list.length)} ads. Each sync lists a brand's newest 50 live ads, so older ones appear only as syncs add up. ${d.media ? "Watch ad plays the video here." : "Meta doesn't share the picture or video, so Watch ad opens it on Meta's own page. To play ads here, the video service's key has to be added once."}</p>${S.found ? `<p class="sub" role="status">${esc(S.found)}</p>` : ""}${!unknown || embedded ? "" : d.media ? `<p class="cp-find"><button type="button" id="cp-find">Find the format of ${cpNum(unknown)} ads</button> <span class="sub" id="cp-found">Video, image or carousel, with pictures. Uses at most ${d.format_credits * todo.length} credits (${d.format_credits} a brand).</span></p>` : `<p class="na">Video, image and carousel can't be told apart yet: Meta doesn't say which an ad is. The video service does, once its key is added.</p>`}<div class="cr-grid">${list.slice(0, S.limit).map(card).join("") || '<p class="na">No ads match.</p>'}</div>${list.length > S.limit ? `<p><button type="button" class="cr-link" id="cp-more">Show more (${cpNum(list.length - S.limit)} left)</button></p>` : ""}`;
 }
 
 const cpPulse = (b) => { const p = b.pulse; return `<div class="cr-tot"><span class="sub">Competitive pulse</span><b>${p.score == null ? "–" : `${p.score}<span class="sub"> / 100</span>`}</b></div><details class="sub"><summary>What it is made of</summary><ul class="notes">${p.parts.map((x) => `<li>${CP_PART[x.part]} (${Math.round(x.weight * 100)}%): ${x.score == null ? "no data yet, left out" : `${Math.round(x.score)}`}</li>`).join("")}</ul><p>50 is the followed brands' median. Parts without data are dropped and the rest re-weighted, so this score rests on ${Math.round(p.weight * 100)}% of the full recipe.</p></details>`; };
