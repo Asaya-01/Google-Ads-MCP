@@ -220,3 +220,5 @@
 .cr-badges .cr-q { margin: 0 4px 3px 0; }
 .cr-stab .cr-link { text-align: left; }
 .cr-stab + .notes { margin-top: 10px; }
+.cp-fmt { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin: 8px 0 14px; font-size: 13px; }
+.cp-fmt a { display: inline-block; padding: 4px 0; }
