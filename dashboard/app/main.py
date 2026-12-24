@@ -925,27 +925,13 @@ def creative_competitors(user: str = Depends(current_user)):
     _creative_on()
     from .creative import competitors, docs
 
-    out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"], store().get_json(competitors.TYPES))
+    out = competitors.view(store().get_json(competitors.LEDGER), settings.config()["creative"])
     out["api"] = store().get_json(competitors.STATUS)
     try:
         out["boards"] = competitors.boards(docs.backend(store()))
     except Exception as exc:
         out["boards"], out["boards_na"] = [], f"Saved boards could not be read ({type(exc).__name__})."
     return JSONResponse(out)
-
-
-@app.post("/api/creative/competitors/types")
-async def creative_competitor_types(request: Request, user: str = Depends(current_user)):
-    """Marks ads with one of Meta's media types: {type, ids, off}. The ids are
-    read in the browser from what the person copied off Meta's own page."""
-    _creative_on()
-    from .creative import competitors
-
-    body = await _json_body(request)
-    try:
-        return competitors.mark(store(), body.get("type"), body.get("ids"), user, off=body.get("off") is True)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
 
 
 @app.post("/api/creative/competitors/upload")

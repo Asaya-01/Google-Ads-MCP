@@ -212,11 +212,3 @@
 .cr-badges .cr-q { margin: 0 4px 3px 0; }
 .cr-stab .cr-link { text-align: left; }
 .cr-stab + .notes { margin-top: 10px; }
-/* bringing media types from Meta's Ad Library */
-.cp-mark { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 14px; margin: 8px 0 12px; font-size: 13px; }
-.cp-mark summary { cursor: pointer; font-weight: 600; }
-.cp-mark summary .sub { font-weight: 400; margin-left: 6px; }
-.cp-mark ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 10px; }
-.cp-mark li a { display: inline-block; padding: 3px 0; }
-.cp-mark textarea { display: block; box-sizing: border-box; width: 100%; max-width: 480px; margin-top: 4px; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); resize: vertical; }
-.cp-said { font-size: 13px; }

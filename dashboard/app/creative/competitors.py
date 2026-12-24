@@ -38,14 +38,11 @@ from .engine import _div
 
 RAW = "creative/competitors/raw/{}/{}.json"
 LEDGER = "creative/competitors/ledger.json"
-TYPES = "creative/competitors/types.json"
 STATUS = "status/creative_competitors.json"
 BOARDS = "creative_boards"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 STATUSES = ("ACTIVE", "INACTIVE")
 MAX_ADS, MAX_BYTES = 5000, 3_000_000
-MEDIA = ("video", "image_and_meme", "image", "meme", "none")  # Meta's Ad Library filter, by its own names
-MAX_MARKS = 5000
 MIN_FATES = 10  # known fates a survival figure needs
 GROUPS = {"product": "Product and body area", "claim": "Claim and angle", "offer": "Offer"}
 PULSE = {"velocity": 0.30, "survival": 0.25, "format": 0.15, "coverage": 0.30}
@@ -174,35 +171,6 @@ def save(store, doc: dict, user: str) -> dict:
     return led
 
 
-def mark(store, kind, ids, user: str, off: bool = False) -> dict:
-    """Puts a media type on ads, or takes it off. An ad can hold several: one
-    with a video version and an image version is under both at Meta. Ads the
-    ledger does not have yet are kept too, for when a sync brings them."""
-    if kind not in MEDIA:
-        raise ValueError("Unknown media type")
-    good = list(dict.fromkeys(i for i in ids if isinstance(i, str) and re.fullmatch(r"\d{5,25}", i))) if isinstance(ids, list) else []
-    if not good or len(good) > MAX_MARKS:
-        raise ValueError("No Library IDs in that text" if not good else f"Over {MAX_MARKS} ads at once")
-    doc = store.get_json(TYPES) or {"ads": {}}
-    have = set()
-    for p in ((store.get_json(LEDGER) or {}).get("pages") or {}).values():
-        have.update(p["ads"], (a["id"] for h in p["themes"].values() for a in h[-1]["ads"]))
-    changed = []
-    for i in good:
-        cur = doc["ads"].get(i, [])
-        if (kind in cur) != off:
-            continue
-        changed.append(i)
-        new = [k for k in cur if k != kind] if off else sorted([*cur, kind])
-        if new:
-            doc["ads"][i] = new
-        else:
-            doc["ads"].pop(i, None)
-    doc.update(updated_by=user, updated_at=dt.datetime.now(IST).isoformat(timespec="seconds"))
-    store.put_json(TYPES, doc)
-    return {"ads": len(good), "listed": sum(i in have for i in good), "changed": changed}
-
-
 def _age(start: str, at: str) -> int:
     return max(0, (dt.datetime.fromisoformat(at) - dt.datetime.fromisoformat(start)).days)
 
@@ -329,9 +297,9 @@ def pulse(brands: list[dict], ccfg: dict) -> None:
                       "score": round(sum(p["score"] * p["weight"] for p in parts if p["score"] is not None) / got) if got else None}
 
 
-def feed(ledger: dict, ccfg: dict, types: dict | None = None) -> list[dict]:
-    """Every ad ever listed, with what is known of it. types: TYPES."""
-    out, marked = [], (types or {}).get("ads") or {}
+def feed(ledger: dict, ccfg: dict) -> list[dict]:
+    """Every ad ever listed, with what is known of it."""
+    out = []
     for c in ccfg["competitors"]:
         L = ledger["pages"].get(c["page_id"])
         if not L or not L["syncs"]:
@@ -343,12 +311,12 @@ def feed(ledger: dict, ccfg: dict, types: dict | None = None) -> list[dict]:
             state = "Live" if not tracked or (a.get("last_live") == at and not a.get("stopped")) else "Stopped" if a.get("stopped") else "Not seen since"
             seen = at if state == "Live" else a.get("last_live")
             out.append({"id": aid, "brand": c["brand"], "own": bool(c.get("own")), "title": a["title"], "start": a["start"],
-                        "state": state, "seen": seen, "days": _age(a["start"], seen) if seen else None, "types": marked.get(aid, []),
+                        "state": state, "seen": seen, "days": _age(a["start"], seen) if seen else None,
                         **{k: a[k] for k in ("body", "domain") if a.get(k)}})
     return out
 
 
-def view(ledger: dict | None, ccfg: dict, types: dict | None = None) -> dict:
+def view(ledger: dict | None, ccfg: dict) -> dict:
     themes = ccfg["competitor_themes"]
     follow = [{k: c.get(k) for k in ("brand", "page", "page_id")} | {"own": bool(c.get("own"))} for c in ccfg["competitors"]]
     if not ledger or not ledger.get("pages"):
@@ -356,7 +324,7 @@ def view(ledger: dict | None, ccfg: dict, types: dict | None = None) -> dict:
     brands = [brand(c, ledger["pages"][c["page_id"]], ccfg) for c in ccfg["competitors"] if c["page_id"] in ledger["pages"]]
     pulse(brands, ccfg)
     return {"synced_at": ledger["synced_at"], "follow": follow, "brands": brands, "gaps": gaps(brands, ccfg),
-            "feed": feed(ledger, ccfg, types), "themes": themes, "min_fates": MIN_FATES}
+            "feed": feed(ledger, ccfg), "themes": themes, "min_fates": MIN_FATES}
 
 
 # ------------------------------------------------------------- ads_archive

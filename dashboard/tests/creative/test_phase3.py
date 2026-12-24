@@ -174,26 +174,3 @@ def test_the_session_tool_reads_raw_answers():
 
 
 # ------------------------------------------- competitors' videos in the page
-
-
-def test_media_types_are_marked_by_library_id(tmp_path):
-    st = LocalStore(str(tmp_path))
-    K.save(st, sync(10, [ad(1, 9), ad(2, 9)], 5), "me")
-    assert K.mark(st, "video", ["10001", "10001", "99999", "x"], "me") == {"ads": 2, "listed": 1, "changed": ["10001", "99999"]}
-    assert K.mark(st, "image_and_meme", ["10001"], "me")["changed"] == ["10001"]
-
-    def types():
-        return {a["id"]: a["types"] for a in K.view(st.get_json(K.LEDGER), CC, st.get_json(K.TYPES))["feed"]}
-
-    assert types() == {"10001": ["image_and_meme", "video"], "10002": []}
-    # taking a paste back leaves what was there before it
-    assert K.mark(st, "video", ["10001"], "me")["changed"] == []
-    K.mark(st, "video", ["10001", "99999"], "me", off=True)
-    assert types()["10001"] == ["image_and_meme"] and "99999" not in st.get_json(K.TYPES)["ads"]
-    # an ad marked before any sync lists it has its type when one does
-    K.mark(st, "meme", ["10003"], "me")
-    K.save(st, sync(11, [ad(3, 10)], 5), "me")
-    assert types()["10003"] == ["meme"]
-    for bad in (("carousel", ["10001"]), ("video", []), ("video", "10001"), ("video", ["abc"])):
-        with pytest.raises(ValueError):
-            K.mark(st, *bad, "me")

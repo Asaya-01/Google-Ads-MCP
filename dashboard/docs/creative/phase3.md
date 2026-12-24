@@ -29,7 +29,7 @@ The dashboard itself never scrapes facebook.com and keeps no copies of competito
 
 **Watching an ad.** Meta gives no media for other brands' ads and forbids framing its pages (`X-Frame-Options: DENY`), so Watch ad opens the ad's Meta page in a small window (a new tab on phones). Playing them in the page would need a paid third party; the team decided against one (24 Dec 2026).
 
-**Media type.** The filter has the options of Meta's Ad Library: Images (little or no text), Memes (images with text), Images and memes, Videos, No image or video. Meta has no carousel option. The connector doesn't say an ad's type, so a person brings it: "Add media types" links to each brand's page at Meta with the filter already set; they scroll, copy the page and paste it. The browser takes only the Library IDs from the text and sends those. Kept in `creative/competitors/types.json` for good, including ids no sync has listed yet. New ads show as "Not marked yet" until someone pastes again. An ad with versions of both kinds is under both, as at Meta.
+**No media type filter.** The connector doesn't say whether an ad is a video, image or carousel, and the API refuses the dashboard's token. Marking ads by pasting Meta's page was tried and dropped: it has to be automatic, and only an outside service could do that (declined 24 Dec 2026).
 
 **Storage.** Each sync is kept under `creative/competitors/raw/` and never overwritten; `creative/competitors/ledger.json` is folded from them. This replaces the BigQuery table in the brief. Files hold competitors' data: never commit one.
 

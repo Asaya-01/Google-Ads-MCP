@@ -2,7 +2,7 @@
 /* Launch Decay (app/creative/decay.py) and Competitor
    (app/creative/competitors.py). The server does the sums; this only draws. */
 CR.dc = { metric: null, window: 90 };
-CR.cp = { view: "feed", brand: "all", state: "all", type: "all", mark: false, days: "all", own: false, q: "", sort: "long", board: "", limit: 40, d: null, one: null };
+CR.cp = { view: "feed", brand: "all", state: "all",  days: "all", own: false, q: "", sort: "long", board: "", limit: 40, d: null, one: null };
 const crName = (key) => (CR.page.creatives[key] || {}).name || key;
 const crNameHtml = (key) => esc(crName(key)).replace(/_/g, "_<wbr>");
 const crUnitName = (u) => { const x = (CR.v.units || {})[u] || (CR.page.units || {})[u]; return x ? x.label : String(u).split("|")[1] || u; };
@@ -91,7 +91,7 @@ async function crCompetitor(host) {
   const d = S.d, again = () => crCompetitor(host);
   const up = embedded ? "" : '<label class="cr-up"><input type="file" id="cp-file" accept=".json,application/json"><span>Upload a sync</span></label>';
   const names = d.follow.filter((f) => !f.own).map((f) => f.brand).join(", ");
-  const api = d.api && !d.api.api_ok ? `<p class="sub">Tried Meta's own Ad Library API on ${esc((d.api.api_tried_at || "").slice(0, 10))}: ${esc(d.api.api_said || "")}. So the ads come from uploads.</p>` : "";
+  const api = d.api && !d.api.api_ok ? '<p class="sub">Meta\'s Ad Library API doesn\'t give the dashboard these ads, so they come from uploads. Data health has the details.</p>' : "";
   const head = `<div class="cr-sync"><p class="sub">${d.synced_at ? `Meta Ad Library, India, as of <b>${esc(d.synced_at.slice(0, 16).replace("T", " "))} IST</b>. The dates picked above don't apply here.` : "No sync yet."}</p>${up}</div><p class="cr-fmsg na" role="alert" id="cp-msg"></p>${api}`;
   if (!d.brands.length) {
     host.innerHTML = `<div class="cr-main">${head}<section class="card"><h2>No competitor ads yet</h2><p>This tab follows ${esc(names)}. In Claude Code, run <b>/sync-competitors</b> and upload the file it gives you here.</p></section></div>`;
@@ -111,13 +111,12 @@ async function crCompetitor(host) {
     } catch (x) { msg.textContent = `That didn't upload: ${x.message}`; e.target.value = ""; }
   });
   host.querySelector("#cp-view")?.addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (b) { S.view = b.dataset.v; again(); } });
-  for (const [id, k] of [["cp-brand", "brand"], ["cp-state", "state"], ["cp-type", "type"], ["cp-days", "days"], ["cp-sort", "sort"], ["cp-board", "board"], ["cp-one", "one"]]) host.querySelector("#" + id)?.addEventListener("change", (e) => { S[k] = e.target.value; if (k === "type") S.markType = null; S.limit = 40; again(); });
+  for (const [id, k] of [["cp-brand", "brand"], ["cp-state", "state"], ["cp-days", "days"], ["cp-sort", "sort"], ["cp-board", "board"], ["cp-one", "one"]]) host.querySelector("#" + id)?.addEventListener("change", (e) => { S[k] = e.target.value; S.limit = 40; again(); });
   host.querySelector("#cp-own")?.addEventListener("change", (e) => { S.own = e.target.checked; again(); });
   host.querySelector("#cp-form")?.addEventListener("submit", (e) => { e.preventDefault(); S.q = e.target.elements.q.value.trim(); S.limit = 40; again(); });
-  cpMarkBind(host, again);
   host.querySelector("#cp-more")?.addEventListener("click", () => { S.limit += 40; again(); });
   host.querySelectorAll("[data-save]").forEach((b) => b.addEventListener("click", () => cpSave(b.dataset.save, again)));
-  host.querySelectorAll("[data-brand]").forEach((b) => b.addEventListener("click", () => { S.view = "feed"; S.brand = b.dataset.brand; S.own = true; S.q = b.dataset.q || ""; S.state = "all"; S.type = "all"; S.days = "all"; S.board = ""; again(); }));
+  host.querySelectorAll("[data-brand]").forEach((b) => b.addEventListener("click", () => { S.view = "feed"; S.brand = b.dataset.brand; S.own = true; S.q = b.dataset.q || ""; S.state = "all"; S.days = "all"; S.board = ""; again(); }));
 }
 
 function cpSave(ad, again) {
@@ -137,54 +136,6 @@ function cpSave(ad, again) {
 
 const cpOpt = (rows, cur) => rows.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(cur) ? "selected" : ""}>${esc(l)}</option>`).join("");
 
-// Meta's Ad Library media types: [its name in Meta's links, its label there, which marks count as it, the card's label]
-const CP_TYPES = [["image", "Images", ["image"], "Image"], ["meme", "Memes", ["meme"], "Meme"], ["image_and_meme", "Images and memes", ["image", "meme", "image_and_meme"], "Image or meme"], ["video", "Videos", ["video"], "Video"], ["none", "No image or video", ["none"], "No image or video"]];
-const cpIsType = (a, k) => (k === "unmarked" ? !a.types.length : a.types.some((t) => CP_TYPES.find((x) => x[0] === k)[2].includes(t)));
-const cpTypeName = (k) => CP_TYPES.find((x) => x[0] === k)[1];
-// Meta doesn't give an ad's media type to other tools, so a person brings it: copy the filtered page, paste it here
-function cpMark(d, unmarked, open) {
-  const S = CR.cp, on = d.follow.filter((b) => (S.brand === "all" ? S.own || !b.own : b.brand === S.brand));
-  const kind = S.markType || (cpIsMeta(S.type) ? S.type : "video");
-  const url = (b) => `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=IN&is_targeted_country=false&media_type=${kind}&search_type=page&sort_data[direction]=desc&sort_data[mode]=relevancy_monthly_grouped&view_all_page_id=${encodeURIComponent(b.page_id)}`;
-  const said = S.said ? `<p class="cp-said" role="status">${esc(S.said.text)}${S.said.ids ? ' <button type="button" class="cr-link" id="cp-undo">Undo</button>' : ""}</p>` : "";
-  return `<details class="cp-mark" id="cp-mark" ${S.mark || open ? "open" : ""}><summary>Add media types${unmarked ? ` <span class="sub">${cpNum(unmarked)} of these ads aren't marked yet</span>` : ""}</summary>
-    <p class="sub">Meta shows an ad's media type only on its own page. Copy that page once per brand and the filter works here. Use a computer.</p>
-    <ol><li><label class="cr-sel">Media type <select id="cp-marktype">${cpOpt(["video", "image_and_meme", "image", "meme", "none"].map((k) => [k, cpTypeName(k)]), kind)}</select></label></li>
-    <li>Open a brand, already filtered: ${on.map((b) => `<a href="${esc(url(b))}" target="_blank" rel="noopener noreferrer">${esc(b.brand)}</a>`).join(" · ") || "tick Include Asaya or pick a brand above"}</li>
-    <li>Scroll down until the ads you want have loaded, then select all and copy (Cmd+A, Cmd+C; Ctrl on Windows).</li>
-    <li>Paste here: <textarea id="cp-paste" rows="2" placeholder="Paste the page" aria-label="Paste the Ad Library page"></textarea></li></ol>
-    <p class="cr-fmsg na" role="alert" id="cp-markmsg"></p></details>${said}`;
-}
-const cpIsMeta = (k) => CP_TYPES.some((x) => x[0] === k);
-function cpMarkBind(host, again) {
-  const S = CR.cp, box = host.querySelector("#cp-mark"), msg = host.querySelector("#cp-markmsg");
-  const send = async (body) => { const x = await crPost("/api/creative/competitors/types", body); S.d = null; return x; };
-  host.querySelector("#cp-undo")?.addEventListener("click", async (e) => {
-    e.target.disabled = true;
-    const u = S.said;
-    try { await send({ type: u.type, ids: u.ids, off: true }); S.said = { text: `Undone: ${cpNum(u.ids.length)} ads are no longer marked as ${cpTypeName(u.type)}.` }; } catch (x) { S.said = { ...u, text: `That didn't undo: ${x.message}` }; }
-    await again();
-  });
-  if (!box) return;
-  box.addEventListener("toggle", () => { S.mark = box.open; });
-  box.querySelector("#cp-marktype").addEventListener("change", (e) => { S.markType = e.target.value; again(); });
-  box.querySelector("#cp-paste").addEventListener("paste", async (e) => {
-    e.preventDefault(); // only the ids are used; the page's text goes nowhere
-    const text = e.clipboardData.getData("text/plain"), type = box.querySelector("#cp-marktype").value;
-    const ids = [...new Set([...text.matchAll(/Library ID:?\s*(\d{5,25})/gi)].map((m) => m[1]))];
-    if (!ids.length) { msg.textContent = "No ads found in that. Copy the whole Ad Library page, with Facebook set to English."; return; }
-    // the page says which filter was on: don't file its ads under another type
-    const chip = (text.match(/Media type:\s*([^\n]+)/i) || [])[1]?.trim().toLowerCase();
-    const was = chip && [...CP_TYPES].sort((a, b) => b[1].length - a[1].length).find((x) => chip.startsWith(x[1].toLowerCase()));
-    if (was && was[0] !== type) { msg.textContent = `That page was filtered to ${was[1]}, but ${cpTypeName(type)} is picked above. Pick ${was[1]} and paste again.`; return; }
-    msg.textContent = "Saving…";
-    try {
-      const x = await send({ type, ids });
-      S.said = { text: `Found ${cpNum(x.ads)} ads on that page and marked them as ${cpTypeName(type)}. ${cpNum(x.listed)} of them are in this list${x.listed < x.ads ? "; the rest will be marked when a sync brings them" : ""}.`, type, ids: x.changed.length ? x.changed : null };
-      await again();
-    } catch (x) { msg.textContent = `That didn't save: ${x.message}`; }
-  });
-}
 function cpFeed(d) {
   const S = CR.cp, boards = d.boards || [], board = boards.find((b) => b.id === S.board);
   if (!board) S.board = "";
@@ -192,17 +143,14 @@ function cpFeed(d) {
   for (const a of d.feed) if (a.title && a.state === "Live") { const k = a.brand + "\n" + a.title.toLowerCase(); same[k] = (same[k] || 0) + 1; }
   const terms = S.q.toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
   const now = new Date(d.synced_at).getTime();
-  let list = d.feed.filter((a) => (board ? board.ads.includes(a.id) : (S.brand === "all" ? S.own || !a.own : a.brand === S.brand))
+  const list = d.feed.filter((a) => (board ? board.ads.includes(a.id) : (S.brand === "all" ? S.own || !a.own : a.brand === S.brand))
     && (S.state === "all" || a.state === S.state) && (S.days === "all" || now - new Date(a.start).getTime() <= Number(S.days) * 864e5)
     && (!terms.length || terms.some((t) => `${a.brand} ${a.title} ${a.body || ""}`.toLowerCase().includes(t))));
-  const every = list, nt = (k) => every.filter((a) => cpIsType(a, k)).length; // counts are of the ads the other filters leave
-  const types = [["all", `All media types (${cpNum(every.length)})`], ...CP_TYPES.map(([k, l]) => [k, `${l} (${cpNum(nt(k))})`]), ["unmarked", `Not marked yet (${cpNum(nt("unmarked"))})`]];
-  if (S.type !== "all") list = list.filter((a) => cpIsType(a, S.type));
   const by = { long: (a, b) => (b.days ?? -1) - (a.days ?? -1) || (a.start < b.start ? -1 : 1), new: (a, b) => (a.start < b.start ? 1 : -1), brand: (a, b) => a.brand.localeCompare(b.brand) || (a.start < b.start ? 1 : -1) };
   list.sort(by[S.sort]);
-  const card = (a) => { const n = same[a.brand + "\n" + (a.title || "").toLowerCase()] || 0, saved = boards.some((b) => b.ads.includes(a.id)); return `<article class="cr-card cp-card"><div class="cr-cb"><div class="cr-badges"><span class="cp-dot ${a.state === "Live" ? "on" : ""}"></span><b>${esc(a.brand)}</b><span class="sub">${esc(a.state)}</span>${a.types.map((t) => `<span class="cr-stage">${esc(CP_TYPES.find((x) => x[0] === t)[3])}</span>`).join("")}</div><p class="cp-title">${a.title ? esc(a.title) : '<span class="sub">No headline (Meta gives none for this ad)</span>'}</p>${a.body ? `<p class="sub cp-body">${esc(a.body)}</p>` : ""}<p class="sub">${a.days == null ? "Run time not known" : a.days < 1 ? "Running under a day" : `Seen running ${a.days} day${a.days === 1 ? "" : "s"}`} · since ${crDate(a.start)}${a.domain ? ` · ${esc(a.domain)}` : ""}${n > 1 ? `<br>${n} live ads with this headline` : ""}</p><div class="cr-cfoot"><a href="${cpLib(a.id)}" data-watch target="_blank" rel="noopener noreferrer" class="cp-watch">▶ Watch ad</a>${embedded ? "" : `<button type="button" class="cr-link" data-save="${esc(a.id)}">${saved ? "★ Saved" : "☆ Save"}</button>`}</div></div></article>`; };
-  const bar = `<div class="cp-bar"><label class="cr-sel">Brand <select id="cp-brand">${cpOpt([["all", "All"], ...d.brands.map((b) => [b.brand, b.brand])], S.brand)}</select></label><label class="cr-sel">Status <select id="cp-state">${cpOpt([["all", "All"], ["Live", "Live"], ["Stopped", "Stopped"], ["Not seen since", "Not seen since"]], S.state)}</select></label><label class="cr-sel">Media type <select id="cp-type">${cpOpt(types, S.type)}</select></label><label class="cr-sel">Launched in <select id="cp-days">${cpOpt([["all", "Any time"], ["1", "Last day"], ["7", "Last 7 days"], ["30", "Last 30 days"]], S.days)}</select></label><label class="cr-sel">Sort <select id="cp-sort">${cpOpt([["long", "Longest running"], ["new", "Newest"], ["brand", "Brand"]], S.sort)}</select></label>${boards.length ? `<label class="cr-sel">Board <select id="cp-board">${cpOpt([["", "None"], ...boards.map((b) => [b.id, `${b.name} (${b.ads.length})`])], S.board)}</select></label>` : ""}<label class="cp-chk"><input type="checkbox" id="cp-own" ${S.own ? "checked" : ""}> Include Asaya</label><form id="cp-form" class="cp-q"><input name="q" value="${esc(S.q)}" placeholder="Search: tan, underarm" aria-label="Search brand and headline; commas mean or"><button type="submit">Search</button></form></div>`;
-  return bar + `<p class="sub">${cpNum(list.length)} ads. Each sync lists a brand's newest 50 live ads, so older ones appear only as syncs add up. Meta doesn't share the picture or video, so Watch ad opens it on Meta's own page.</p>${embedded ? "" : cpMark(d, nt("unmarked"), !!every.length && cpIsMeta(S.type) && !nt(S.type))}<div class="cr-grid">${list.slice(0, S.limit).map(card).join("") || `<p class="na">${cpIsMeta(S.type) && nt("unmarked") ? `No ad here is marked as ${cpTypeName(S.type)} yet. Add them above.` : "No ads match."}</p>`}</div>${list.length > S.limit ? `<p><button type="button" class="cr-link" id="cp-more">Show more (${cpNum(list.length - S.limit)} left)</button></p>` : ""}`;
+  const card = (a) => { const n = same[a.brand + "\n" + (a.title || "").toLowerCase()] || 0, saved = boards.some((b) => b.ads.includes(a.id)); return `<article class="cr-card cp-card"><div class="cr-cb"><div class="cr-badges"><span class="cp-dot ${a.state === "Live" ? "on" : ""}"></span><b>${esc(a.brand)}</b><span class="sub">${esc(a.state)}</span></div><p class="cp-title">${a.title ? esc(a.title) : '<span class="sub">No headline (Meta gives none for this ad)</span>'}</p>${a.body ? `<p class="sub cp-body">${esc(a.body)}</p>` : ""}<p class="sub">${a.days == null ? "Run time not known" : a.days < 1 ? "Running under a day" : `Seen running ${a.days} day${a.days === 1 ? "" : "s"}`} · since ${crDate(a.start)}${a.domain ? ` · ${esc(a.domain)}` : ""}${n > 1 ? `<br>${n} live ads with this headline` : ""}</p><div class="cr-cfoot"><a href="${cpLib(a.id)}" data-watch target="_blank" rel="noopener noreferrer" class="cp-watch">▶ Watch ad</a>${embedded ? "" : `<button type="button" class="cr-link" data-save="${esc(a.id)}">${saved ? "★ Saved" : "☆ Save"}</button>`}</div></div></article>`; };
+  const bar = `<div class="cp-bar"><label class="cr-sel">Brand <select id="cp-brand">${cpOpt([["all", "All"], ...d.brands.map((b) => [b.brand, b.brand])], S.brand)}</select></label><label class="cr-sel">Status <select id="cp-state">${cpOpt([["all", "All"], ["Live", "Live"], ["Stopped", "Stopped"], ["Not seen since", "Not seen since"]], S.state)}</select></label><label class="cr-sel">Launched in <select id="cp-days">${cpOpt([["all", "Any time"], ["1", "Last day"], ["7", "Last 7 days"], ["30", "Last 30 days"]], S.days)}</select></label><label class="cr-sel">Sort <select id="cp-sort">${cpOpt([["long", "Longest running"], ["new", "Newest"], ["brand", "Brand"]], S.sort)}</select></label>${boards.length ? `<label class="cr-sel">Board <select id="cp-board">${cpOpt([["", "None"], ...boards.map((b) => [b.id, `${b.name} (${b.ads.length})`])], S.board)}</select></label>` : ""}<label class="cp-chk"><input type="checkbox" id="cp-own" ${S.own ? "checked" : ""}> Include Asaya</label><form id="cp-form" class="cp-q"><input name="q" value="${esc(S.q)}" placeholder="Search: tan, underarm" aria-label="Search brand and headline; commas mean or"><button type="submit">Search</button></form></div>`;
+  return bar + `<p class="sub">${cpNum(list.length)} ads. Each sync lists a brand's newest 50 live ads, so older ones appear only as syncs add up. Meta doesn't share the picture or video, so Watch ad opens it on Meta's own page.</p><div class="cr-grid">${list.slice(0, S.limit).map(card).join("") || '<p class="na">No ads match.</p>'}</div>${list.length > S.limit ? `<p><button type="button" class="cr-link" id="cp-more">Show more (${cpNum(list.length - S.limit)} left)</button></p>` : ""}`;
 }
 
 const cpPulse = (b) => { const p = b.pulse; return `<div class="cr-tot"><span class="sub">Competitive pulse</span><b>${p.score == null ? "–" : `${p.score}<span class="sub"> / 100</span>`}</b></div><details class="sub"><summary>What it is made of</summary><ul class="notes">${p.parts.map((x) => `<li>${CP_PART[x.part]} (${Math.round(x.weight * 100)}%): ${x.score == null ? "no data yet, left out" : `${Math.round(x.score)}`}</li>`).join("")}</ul><p>50 is the followed brands' median. Parts without data are dropped and the rest re-weighted, so this score rests on ${Math.round(p.weight * 100)}% of the full recipe.</p></details>`; };
